@@ -179,31 +179,46 @@ class Omdeyar(QMainWindow):
     def build_sales(self):
         page, layout = self.page("فروش و فاکتورها")
         form = QFormLayout()
+        self.sale_cart = []
         self.sale_product = QComboBox()
         self.sale_customer = QComboBox()
         self.sale_quantity = QDoubleSpinBox()
         self.sale_quantity.setMaximum(1_000_000)
         self.sale_quantity.setMinimum(0.01)
         self.sale_quantity.setValue(1)
-        self.sale_quantity.setDecimals(2)
+        self.sale_quantity.setDecimals(3)
         self.sale_unit_price = QDoubleSpinBox()
         configure_money_spin(self.sale_unit_price, 0)
         self.sale_total_label = QLabel("۰ ریال")
         self.sale_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
         self.sale_paid = QDoubleSpinBox()
         configure_money_spin(self.sale_paid, 0)
-        form.addRow("کالا:", self.sale_product)
+        form.addRow("انتخاب کالا:", self.sale_product)
         form.addRow("مشتری (برای فروش نسیه انتخاب شود):", self.sale_customer)
         form.addRow("تعداد:", self.sale_quantity)
-        form.addRow("قیمت واحد:", self.sale_unit_price)
-        form.addRow("مبلغ کل فروش:", self.sale_total_label)
-        form.addRow("مبلغ دریافت‌شده:", self.sale_paid)
+        form.addRow("قیمت واحد (ریال):", self.sale_unit_price)
         layout.addLayout(form)
-        self.sale_product.currentIndexChanged.connect(self.update_sale_total)
+
+        cart_bar = QHBoxLayout()
+        add_item = QPushButton("＋ افزودن کالا به فاکتور")
+        remove_item = QPushButton("حذف قلم انتخاب‌شده")
+        add_item.clicked.connect(self.add_sale_item)
+        remove_item.clicked.connect(self.remove_sale_item)
+        cart_bar.addWidget(add_item); cart_bar.addWidget(remove_item); cart_bar.addStretch()
+        layout.addLayout(cart_bar)
+
+        self.sale_cart_table = QTableWidget(0, 5)
+        self.sale_cart_table.setHorizontalHeaderLabels(["کد کالا", "نام کالا", "تعداد", "قیمت واحد (ریال)", "جمع (ریال)"])
+        self.prepare_table(self.sale_cart_table)
+        layout.addWidget(self.sale_cart_table)
+        form.addRow("جمع کل فاکتور:", self.sale_total_label)
+        form.addRow("مبلغ دریافت‌شده (ریال):", self.sale_paid)
+        self.sale_total = 0
+        self.sale_product.currentIndexChanged.connect(self.on_sale_product_changed)
         self.sale_quantity.valueChanged.connect(self.update_sale_total)
         self.sale_unit_price.valueChanged.connect(self.update_sale_total)
-        self.sale_total = 0
-        self.sale_paid.setValue(0)
+        self.sale_customer.currentIndexChanged.connect(self.update_sale_total)
+
         buttons = QHBoxLayout()
         save, invoice = QPushButton("ثبت فروش و صدور فاکتور"), QPushButton("چاپ فاکتور انتخاب‌شده")
         save.clicked.connect(self.record_sale)
@@ -290,53 +305,120 @@ class Omdeyar(QMainWindow):
             self.db.conn.execute("INSERT INTO customers(name,phone) VALUES(?,?)", (v["name"],v["phone"]))
             self.db.conn.commit(); self.refresh_all()
 
-    def update_sale_total(self, *_):
-        if not hasattr(self, "sale_product") or self.sale_product.currentData() is None:
-            self.sale_total = 0
-            self.sale_total_label.setText("۰ ریال")
+    def on_sale_product_changed(self, *_):
+        product_id = self.sale_product.currentData()
+        if product_id is None:
+            self.sale_unit_price.setValue(0)
             return
-        row = self.db.rows("SELECT sell_price FROM products WHERE id=?", (self.sale_product.currentData(),))
-        if not row: return
-        price = row[0][0]
-        if self.sale_unit_price.value() != price and self.sale_product.currentIndex() >= 0:
-            self.sale_unit_price.blockSignals(True); self.sale_unit_price.setValue(price); self.sale_unit_price.blockSignals(False)
-        self.sale_total = round(self.sale_quantity.value() * self.sale_unit_price.value())
+        row = self.db.rows("SELECT sell_price FROM products WHERE id=?", (product_id,))
+        if row:
+            self.sale_unit_price.setValue(row[0][0])
+
+    def update_sale_total(self, *_):
+        cart_total = sum(item["quantity"] * item["unit_price"] for item in self.sale_cart)
+        self.sale_total = round(cart_total)
         self.sale_total_label.setText(f"{money(self.sale_total)} ریال")
+        if self.sale_customer.currentData() is None:
+            self.sale_paid.setValue(self.sale_total)
+
+    def add_sale_item(self):
+        product_id = self.sale_product.currentData()
+        if product_id is None:
+            QMessageBox.warning(self, "فروش", "ابتدا کالا ثبت کنید.")
+            return
+        product = self.db.rows("SELECT name,unit,stock FROM products WHERE id=?", (product_id,))
+        if not product:
+            return
+        name, unit, stock = product[0]
+        quantity = self.sale_quantity.value()
+        unit_price = self.sale_unit_price.value()
+        already_added = sum(x["quantity"] for x in self.sale_cart if x["product_id"] == product_id)
+        if quantity <= 0 or unit_price <= 0:
+            QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت واحد باید بیشتر از صفر باشند.")
+            return
+        if already_added + quantity > stock:
+            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی: {stock:g}، در سبد: {already_added:g}")
+            return
+        self.sale_cart.append({
+            "product_id": product_id, "name": name, "unit": unit,
+            "quantity": quantity, "unit_price": unit_price
+        })
+        self.refresh_sale_cart()
+        self.sale_quantity.setValue(1)
+
+    def refresh_sale_cart(self):
+        self.sale_cart_table.setRowCount(len(self.sale_cart))
+        for row, item in enumerate(self.sale_cart):
+            values = [
+                item["product_id"], item["name"],
+                f'{item["quantity"]:g} {item["unit"]}',
+                money(item["unit_price"]), money(item["quantity"] * item["unit_price"])
+            ]
+            for col, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                cell.setTextAlignment(Qt.AlignCenter)
+                self.sale_cart_table.setItem(row, col, cell)
+        self.update_sale_total()
+
+    def remove_sale_item(self):
+        row = self.sale_cart_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "فاکتور", "ابتدا قلم موردنظر را انتخاب کنید.")
+            return
+        self.sale_cart.pop(row)
+        self.refresh_sale_cart()
 
     def record_sale(self):
-        if self.sale_product.count() == 0:
-            QMessageBox.warning(self, "فروش", "ابتدا یک کالا ثبت کنید."); return
-        product_id = self.sale_product.currentData()
-        product = self.db.rows("SELECT name,sell_price,stock FROM products WHERE id=?", (product_id,))
-        if not product: return
-        name, _, stock = product[0]
-        qty = self.sale_quantity.value()
-        unit_price = self.sale_unit_price.value()
-        total = round(qty * unit_price)
-        paid = self.sale_paid.value()
+        if not self.sale_cart:
+            QMessageBox.warning(self, "فروش", "حداقل یک کالا به فاکتور اضافه کنید.")
+            return
         customer_id = self.sale_customer.currentData()
-        if qty <= 0 or unit_price < 0 or total <= 0:
-            QMessageBox.warning(self, "مبلغ نامعتبر", "تعداد و قیمت واحد را بررسی کنید."); return
-        if qty > stock:
-            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی فعلی: {stock:g}"); return
+        total = round(sum(item["quantity"] * item["unit_price"] for item in self.sale_cart))
+        paid = self.sale_paid.value()
+        if total <= 0:
+            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ فاکتور باید بیشتر از صفر باشد.")
+            return
         if paid > total:
-            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ دریافتی نمی‌تواند بیشتر از مبلغ کل باشد."); return
+            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ دریافتی نمی‌تواند بیشتر از مبلغ کل باشد.")
+            return
         if customer_id is None and paid != total:
-            QMessageBox.warning(self, "فروش نقدی", "برای فروش نقدی، مبلغ دریافتی باید برابر مبلغ کل باشد. برای ثبت نسیه، مشتری را انتخاب کنید."); return
+            QMessageBox.warning(self, "فروش نقدی", "برای فروش نقدی، مبلغ دریافتی باید برابر مبلغ کل باشد. برای فروش نسیه مشتری را انتخاب کنید.")
+            return
         try:
             cur = self.db.conn.cursor()
-            cur.execute("INSERT INTO sales(customer_id,total,paid,created_at) VALUES(?,?,?,?)", (customer_id,total,paid,datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            cur.execute("BEGIN")
+            # موجودی دوباره داخل تراکنش بررسی می‌شود تا ثبت فاکتور ناسازگار نشود.
+            for item in self.sale_cart:
+                row = cur.execute("SELECT stock FROM products WHERE id=?", (item["product_id"],)).fetchone()
+                if not row or item["quantity"] > row[0]:
+                    raise ValueError(f'موجودی کالای «{item["name"]}» کافی نیست.')
+            cur.execute(
+                "INSERT INTO sales(customer_id,total,paid,created_at) VALUES(?,?,?,?)",
+                (customer_id, total, paid, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+            )
             sale_id = cur.lastrowid
-            cur.execute("INSERT INTO sale_items(sale_id,product_id,quantity,unit_price) VALUES(?,?,?,?)", (sale_id,product_id,qty,unit_price))
-            cur.execute("UPDATE products SET stock=stock-? WHERE id=?", (qty,product_id))
-            if customer_id and total > paid:
-                cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (total-paid,customer_id))
+            for item in self.sale_cart:
+                cur.execute(
+                    "INSERT INTO sale_items(sale_id,product_id,quantity,unit_price) VALUES(?,?,?,?)",
+                    (sale_id, item["product_id"], item["quantity"], item["unit_price"])
+                )
+                cur.execute(
+                    "UPDATE products SET stock=stock-? WHERE id=?",
+                    (item["quantity"], item["product_id"])
+                )
+            if customer_id is not None and total > paid:
+                cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (total-paid, customer_id))
             self.db.conn.commit()
         except Exception as e:
-            self.db.conn.rollback(); QMessageBox.critical(self, "خطا", str(e)); return
+            self.db.conn.rollback()
+            QMessageBox.critical(self, "خطا در ثبت فاکتور", str(e))
+            return
+        self.sale_cart.clear()
+        self.refresh_sale_cart()
+        self.sale_paid.setValue(0)
         self.refresh_all()
         self.show_invoice(sale_id, print_now=True)
-        self.sale_quantity.setValue(1); self.sale_paid.setValue(0)
+        self.sale_quantity.setValue(1)
 
     def invoice_html(self, sale_id):
         sale = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),COALESCE(c.phone,''),s.total,s.paid,s.created_at
@@ -411,9 +493,15 @@ class Omdeyar(QMainWindow):
             if idx >= 0: self.sale_product.setCurrentIndex(idx)
             self.sale_product.blockSignals(False)
             if self.sale_product.count(): self.sale_unit_price.setValue(self.sale_product.currentData() and self.db.rows("SELECT sell_price FROM products WHERE id=?", (self.sale_product.currentData(),))[0][0] or 0)
+            selected_customer = self.sale_customer.currentData()
+            self.sale_customer.blockSignals(True)
             self.sale_customer.clear(); self.sale_customer.addItem("فروش نقدی",None)
-            for cid,name in self.db.rows("SELECT id,name FROM customers ORDER BY name"): self.sale_customer.addItem(name,cid)
-            self.update_sale_total()
+            for cid,name in self.db.rows("SELECT id,name FROM customers ORDER BY name"):
+                self.sale_customer.addItem(name,cid)
+            customer_index = self.sale_customer.findData(selected_customer)
+            self.sale_customer.setCurrentIndex(customer_index if customer_index >= 0 else 0)
+            self.sale_customer.blockSignals(False)
+            self.refresh_sale_cart()
         products = self.db.rows("SELECT COUNT(*) FROM products")[0][0]
         customers = self.db.rows("SELECT COUNT(*) FROM customers")[0][0]
         today = datetime.now().strftime("%Y-%m-%d")
