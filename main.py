@@ -231,7 +231,7 @@ class Omdeyar(QMainWindow):
         form.addRow("ایمیل دریافت‌کننده:", self.backup_receiver)
         form.addRow("فاصله ارسال:", self.backup_interval)
         layout.addWidget(group)
-        note = QLabel("برای Gmail باید «App Password» بسازی؛ رمز اصلی ایمیل را وارد نکن. برنامه به اینترنت نیاز دارد و نسخه پشتیبان شامل اطلاعات مشتریان و فروش است. تنظیمات ایمیل روی همین رایانه ذخیره می‌شود.")
+        note = QLabel("برای Gmail باید «App Password» بسازی؛ رمز اصلی ایمیل را وارد نکن. برنامه به اینترنت نیاز دارد و نسخه پشتیبان شامل اطلاعات مشتریان و فروش است. تنظیمات ایمیل روی همین رایانه ذخیره می‌شود. پشتیبان‌گیری زمان‌بندی‌شده فقط وقتی برنامه باز است اجرا می‌شود؛ رمز در تنظیمات محلی ویندوز ذخیره می‌شود و رمزگذاری اختصاصی ندارد.")
         note.setWordWrap(True); note.setStyleSheet("color:#65786b; padding:10px;")
         layout.addWidget(note)
         buttons = QHBoxLayout()
