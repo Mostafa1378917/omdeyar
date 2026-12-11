@@ -67,7 +67,7 @@ class Database:
         # نسخه قبلی مبالغ را به تومان ذخیره می‌کرد؛ یک‌بار به ریال تبدیل می‌کنیم.
         migrated = self.conn.execute("SELECT value FROM app_meta WHERE key='currency_rial_migration_v1'").fetchone()
         if not migrated:
-            self.conn.execute("UPDATE products SET buy_price=buy_price*10, sell_price=sell_price*10")
+            self.conn.execute("UPDATE products SET buy_price=buy_price*10, sell_price=sell_price*10, wholesale_price=wholesale_price*10")
             self.conn.execute("UPDATE customers SET balance=balance*10")
             self.conn.execute("UPDATE sales SET total=total*10, paid=paid*10")
             self.conn.execute("UPDATE sale_items SET unit_price=unit_price*10")
@@ -177,7 +177,7 @@ class Omdeyar(QMainWindow):
         bar.addWidget(add); bar.addWidget(refresh); bar.addStretch()
         layout.addLayout(bar)
         self.products_table = QTableWidget(0, 6)
-        self.products_table.setHorizontalHeaderLabels(["کد", "نام کالا", "واحد", "قیمت خرید", "قیمت فروش", "موجودی"])
+        self.products_table.setHorizontalHeaderLabels(["کد", "نام کالا", "واحد پایه", "قیمت خرید", "خرده / عمده", "موجودی"])
         self.prepare_table(self.products_table)
         layout.addWidget(self.products_table)
 
