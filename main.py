@@ -43,7 +43,7 @@ class Database:
 
     def setup(self):
         self.conn.executescript("""
-        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0,wholesale_price REAL NOT NULL DEFAULT 0,alt_unit TEXT NOT NULL DEFAULT '',alt_factor REAL NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0,wholesale_price REAL NOT NULL DEFAULT 0,alt_unit TEXT NOT NULL DEFAULT '',alt_factor REAL NOT NULL DEFAULT 1,barcode TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY AUTOINCREMENT,supplier_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(supplier_id) REFERENCES suppliers(id));
@@ -56,7 +56,7 @@ class Database:
         """)
         # افزودن ستون‌ها به دیتابیس‌های نصب‌شده قبلی بدون حذف اطلاعات
         migrations = {
-            "products": [("wholesale_price", "REAL NOT NULL DEFAULT 0"), ("alt_unit", "TEXT NOT NULL DEFAULT ''"), ("alt_factor", "REAL NOT NULL DEFAULT 1")],
+            "products": [("wholesale_price", "REAL NOT NULL DEFAULT 0"), ("alt_unit", "TEXT NOT NULL DEFAULT ''"), ("alt_factor", "REAL NOT NULL DEFAULT 1"), ("barcode", "TEXT NOT NULL DEFAULT ''")],
             "purchase_items": [("conversion_factor", "REAL NOT NULL DEFAULT 1"), ("display_unit", "TEXT NOT NULL DEFAULT ''")],
             "sale_items": [("conversion_factor", "REAL NOT NULL DEFAULT 1"), ("display_unit", "TEXT NOT NULL DEFAULT ''"), ("price_level", "TEXT NOT NULL DEFAULT 'retail'")]
         }
@@ -318,6 +318,9 @@ class Omdeyar(QMainWindow):
         form = QFormLayout()
         self.sale_cart = []
         self.sale_product = QComboBox()
+        self.sale_barcode_input = QLineEdit()
+        self.sale_barcode_input.setPlaceholderText("اسکن بارکد کالا و فشردن خودکار Enter توسط بارکدخوان")
+        self.sale_barcode_input.returnPressed.connect(self.handle_barcode_scan)
         self.sale_price_level = QComboBox()
         self.sale_price_level.addItem("قیمت خرده", "retail")
         self.sale_price_level.addItem("قیمت عمده", "wholesale")
@@ -334,6 +337,7 @@ class Omdeyar(QMainWindow):
         self.sale_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
         self.sale_paid = QDoubleSpinBox()
         configure_money_spin(self.sale_paid, 0)
+        form.addRow("اسکن بارکد:", self.sale_barcode_input)
         form.addRow("انتخاب کالا:", self.sale_product)
         form.addRow("نوع قیمت:", self.sale_price_level)
         form.addRow("واحد فروش:", self.sale_unit_combo)
@@ -381,6 +385,16 @@ class Omdeyar(QMainWindow):
 
     def build_settings(self):
         page, layout = self.page("تنظیمات و پشتیبان‌گیری")
+        group = QGroupBox("تنظیمات دستگاه و بارکدخوان")
+        device_form = QFormLayout(group)
+        self.barcode_enabled = QCheckBox("فعال‌سازی بارکدخوان در بخش فروش")
+        self.barcode_enabled.setChecked(self.settings.value("barcode/enabled", "false") == "true")
+        device_form.addRow(self.barcode_enabled)
+        barcode_note = QLabel("بارکدخوان USB معمولی (حالت صفحه‌کلید / HID) پشتیبانی می‌شود. برای اسکن، نشانگر را در کادر «اسکن بارکد» بخش فروش قرار دهید. بارکد هر کالا را هنگام ثبت کالا وارد کنید.")
+        barcode_note.setWordWrap(True)
+        device_form.addRow(barcode_note)
+        layout.addWidget(group)
+
         group = QGroupBox("ارسال خودکار نسخه پشتیبان به ایمیل")
         form = QFormLayout(group)
         self.store_name = QLineEdit(self.settings.value("store/name", "نام فروشگاه"))
@@ -427,7 +441,7 @@ class Omdeyar(QMainWindow):
 
     def add_product(self):
         d = EntryDialog("افزودن کالا", [
-            ("name","نام کالا","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
+            ("name","نام کالا","text"), ("barcode","بارکد کالا (اختیاری)","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
             ("alt_unit","واحد دوم (گرم، بسته یا کارتن؛ اختیاری)","unit_optional"),
             ("alt_factor","ضریب تبدیل به واحد پایه (مثلاً هر ۱۰۰۰ گرم = ۱ کیلو: ۰٫۰۰۱)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","number"),
@@ -441,19 +455,23 @@ class Omdeyar(QMainWindow):
                 QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
             if v["alt_unit"] and v["alt_factor"] <= 0:
                 QMessageBox.warning(self, "ضریب تبدیل نامعتبر", "ضریب تبدیل واحد دوم باید بیشتر از صفر باشد."); return
+            if v["barcode"]:
+                duplicate_barcode = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND name<>? COLLATE NOCASE", (v["barcode"], v["name"]))
+                if duplicate_barcode:
+                    QMessageBox.warning(self, "بارکد تکراری", f"این بارکد قبلاً برای کالای «{duplicate_barcode[0][1]}» ثبت شده است."); return
             existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
             if existing:
                 answer = QMessageBox.question(self, "افزایش موجودی", "این کالا قبلاً ثبت شده است. موجودی فعلی " + str(existing[0][1]) + " است. تعداد جدید به موجودی قبلی اضافه شود؟")
                 if answer != QMessageBox.Yes:
                     return
                 self.db.conn.execute(
-                    "UPDATE products SET stock=stock+?, unit=?, alt_unit=?, alt_factor=?, buy_price=?, sell_price=?, wholesale_price=? WHERE id=?",
-                    (v["stock"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], existing[0][0])
+                    "UPDATE products SET stock=stock+?, unit=?, alt_unit=?, alt_factor=?, buy_price=?, sell_price=?, wholesale_price=?, barcode=? WHERE id=?",
+                    (v["stock"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], v["barcode"], existing[0][0])
                 )
             else:
                 self.db.conn.execute(
-                    "INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock) VALUES(?,?,?,?,?,?,?,?)",
-                    (v["name"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], v["stock"])
+                    "INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock,barcode) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (v["name"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], v["stock"], v["barcode"])
                 )
             self.db.conn.commit(); self.refresh_all()
 
@@ -691,6 +709,27 @@ class Omdeyar(QMainWindow):
         self.purchase_paid.setValue(0)
         self.refresh_all()
         QMessageBox.information(self, "خرید ثبت شد", f"خرید شماره {purchase_id} ثبت شد و موجودی کالاها افزایش یافت.")
+
+    def handle_barcode_scan(self):
+        if not self.settings.value("barcode/enabled", "false") == "true":
+            self.sale_barcode_input.clear()
+            return
+        barcode = self.sale_barcode_input.text().strip()
+        self.sale_barcode_input.clear()
+        if not barcode:
+            return
+        matches = self.db.rows("SELECT id FROM products WHERE barcode=?", (barcode,))
+        if not matches:
+            QMessageBox.information(self, "بارکد ناشناخته", f"کالایی با بارکد «{barcode}» ثبت نشده است.")
+            self.sale_barcode_input.setFocus()
+            return
+        index = self.sale_product.findData(matches[0][0])
+        if index < 0:
+            QMessageBox.warning(self, "خطا", "کالای اسکن‌شده در فهرست فروش پیدا نشد.")
+            return
+        self.sale_product.setCurrentIndex(index)
+        self.add_sale_item()
+        self.sale_barcode_input.setFocus()
 
     def on_sale_product_changed(self, *_):
         product_id = self.sale_product.currentData()
@@ -962,6 +1001,7 @@ class Omdeyar(QMainWindow):
 
     def save_backup_settings(self):
         self.settings.setValue("store/name", self.store_name.text().strip() or "فروشگاه")
+        self.settings.setValue("barcode/enabled", "true" if self.barcode_enabled.isChecked() else "false")
         self.settings.setValue("mail/enabled", "true" if self.backup_enabled.isChecked() else "false")
         self.settings.setValue("mail/host", self.backup_host.text().strip())
         self.settings.setValue("mail/port", self.backup_port.value())
@@ -1012,6 +1052,7 @@ class Omdeyar(QMainWindow):
 
     def save_backup_settings_silent(self):
         self.settings.setValue("store/name",self.store_name.text().strip() or "فروشگاه")
+        self.settings.setValue("barcode/enabled","true" if self.barcode_enabled.isChecked() else "false")
         self.settings.setValue("mail/host",self.backup_host.text().strip())
         self.settings.setValue("mail/port",self.backup_port.value())
         self.settings.setValue("mail/sender",self.backup_sender.text().strip())
