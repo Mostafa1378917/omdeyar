@@ -26,9 +26,12 @@ jobs:
           pip install pyinstaller
       - name: Build executable
         run: pyinstaller --noconfirm --clean --windowed --name Omdeyar main.py
-      - name: Upload executable
+      - name: Verify executable
+        run: |
+          if (!(Test-Path "dist/Omdeyar/Omdeyar.exe")) { throw "Executable not found" }
+      - name: Upload Windows application
         uses: actions/upload-artifact@v4
         with:
           name: Omdeyar-Windows
-          path: dist/Omdeyar.exe
+          path: dist/Omdeyar/
           if-no-files-found: error
