@@ -71,6 +71,7 @@ class Database:
         if not migrated:
             self.conn.execute("UPDATE products SET buy_price=buy_price*10, sell_price=sell_price*10, wholesale_price=wholesale_price*10")
             self.conn.execute("UPDATE customers SET balance=balance*10")
+            self.conn.execute("UPDATE suppliers SET balance=balance*10")
             self.conn.execute("UPDATE sales SET total=total*10, paid=paid*10")
             self.conn.execute("UPDATE sale_items SET unit_price=unit_price*10")
             self.conn.execute("INSERT INTO app_meta(key,value) VALUES('currency_rial_migration_v1','done')")
@@ -416,7 +417,7 @@ class Omdeyar(QMainWindow):
     def add_product(self):
         d = EntryDialog("افزودن کالا", [
             ("name","نام کالا","text"), ("unit","واحد پایه (مثلاً عدد یا کیلو)","text"),
-            ("alt_unit","واحد دوم (مثلاً بسته یا کارتن؛ اختیاری)","text"),
+            ("alt_unit","واحد دوم (مثلاً گرم، بسته یا کارتن؛ اختیاری)","text"),
             ("alt_factor","ضریب تبدیل به واحد پایه (مثلاً هر ۱۰۰۰ گرم = ۱ کیلو: ۰٫۰۰۱)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","number"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","number"),
@@ -427,6 +428,8 @@ class Omdeyar(QMainWindow):
             v = d.data()
             if not v["name"]:
                 QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
+            if v["alt_unit"] and v["alt_factor"] <= 0:
+                QMessageBox.warning(self, "ضریب تبدیل نامعتبر", "ضریب تبدیل واحد دوم باید بیشتر از صفر باشد."); return
             existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
             if existing:
                 answer = QMessageBox.question(self, "افزایش موجودی", "این کالا قبلاً ثبت شده است. موجودی فعلی " + str(existing[0][1]) + " است. تعداد جدید به موجودی قبلی اضافه شود؟")
