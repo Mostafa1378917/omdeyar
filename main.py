@@ -1,23 +1,30 @@
 import sys
 import sqlite3
+import smtplib
+import shutil
+import tempfile
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
+from email.message import EmailMessage
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer, QSettings
+from PySide6.QtGui import QIcon
+from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QDialog,
     QFormLayout, QLineEdit, QComboBox, QDoubleSpinBox, QMessageBox,
-    QHeaderView, QSpinBox
+    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog
 )
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
 APP_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = APP_DIR / "omdeyar.db"
+SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
 
 
 def money(value):
-    return f"{value:,.0f}"
+    return f"{float(value):,.0f}"
 
 
 class Database:
@@ -28,54 +35,22 @@ class Database:
 
     def setup(self):
         self.conn.executescript("""
-        CREATE TABLE IF NOT EXISTS products(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            unit TEXT NOT NULL DEFAULT 'عدد',
-            buy_price REAL NOT NULL DEFAULT 0,
-            sell_price REAL NOT NULL DEFAULT 0,
-            stock REAL NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS customers(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL,
-            phone TEXT DEFAULT '',
-            balance REAL NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS sales(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            customer_id INTEGER,
-            total REAL NOT NULL,
-            paid REAL NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY(customer_id) REFERENCES customers(id)
-        );
-        CREATE TABLE IF NOT EXISTS sale_items(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sale_id INTEGER NOT NULL,
-            product_id INTEGER NOT NULL,
-            quantity REAL NOT NULL,
-            unit_price REAL NOT NULL,
-            FOREIGN KEY(sale_id) REFERENCES sales(id),
-            FOREIGN KEY(product_id) REFERENCES products(id)
-        );
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(customer_id) REFERENCES customers(id));
+        CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT,sale_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_price REAL NOT NULL,FOREIGN KEY(sale_id) REFERENCES sales(id),FOREIGN KEY(product_id) REFERENCES products(id));
         """)
         self.conn.commit()
 
     def rows(self, sql, args=()):
         return self.conn.execute(sql, args).fetchall()
 
-    def run(self, sql, args=()):
-        cur = self.conn.execute(sql, args)
-        self.conn.commit()
-        return cur
-
 
 class EntryDialog(QDialog):
     def __init__(self, title, fields, parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setMinimumWidth(360)
+        self.setMinimumWidth(380)
         self.values = {}
         layout = QVBoxLayout(self)
         form = QFormLayout()
@@ -91,8 +66,7 @@ class EntryDialog(QDialog):
             form.addRow(label, widget)
         layout.addLayout(form)
         buttons = QHBoxLayout()
-        save = QPushButton("ذخیره")
-        cancel = QPushButton("انصراف")
+        save, cancel = QPushButton("ذخیره"), QPushButton("انصراف")
         save.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
         buttons.addWidget(save)
@@ -100,28 +74,33 @@ class EntryDialog(QDialog):
         layout.addLayout(buttons)
 
     def data(self):
-        return {k: (w.value() if isinstance(w, QDoubleSpinBox) else w.text().strip())
-                for k, w in self.values.items()}
+        return {k: (w.value() if isinstance(w, QDoubleSpinBox) else w.text().strip()) for k, w in self.values.items()}
 
 
 class Omdeyar(QMainWindow):
     def __init__(self):
         super().__init__()
         self.db = Database()
+        self.settings = SETTINGS
         self.setWindowTitle("عمده‌یار | مدیریت فروشگاه")
-        self.resize(1100, 700)
+        self.resize(1180, 760)
+        icon_path = Path(__file__).with_name("omdeyar.ico")
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.setLayoutDirection(Qt.RightToLeft)
         self.setStyleSheet("""
             QWidget { font-family: Tahoma; font-size: 10pt; }
-            QMainWindow, QWidget { background: #f5f7fb; color: #202938; }
-            QTabWidget::pane { border: 1px solid #dce2ea; background: white; }
-            QTabBar::tab { background: #e8edf5; padding: 12px 24px; margin: 2px; }
-            QTabBar::tab:selected { background: #2457a6; color: white; }
-            QPushButton { background: #2457a6; color: white; border: 0; padding: 9px 16px; border-radius: 5px; }
-            QPushButton:hover { background: #174481; }
-            QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: white; padding: 7px; border: 1px solid #ccd4df; border-radius: 4px; }
-            QTableWidget { background: white; gridline-color: #e5e9ef; }
-            QHeaderView::section { background: #e8edf5; padding: 8px; border: 0; font-weight: bold; }
+            QMainWindow, QWidget { background: #f4f8f5; color: #20352a; }
+            QTabWidget::pane { border: 1px solid #dce9df; background: white; border-radius: 10px; }
+            QTabBar::tab { background: #e6f0e8; color: #245c39; padding: 13px 25px; margin: 3px; border-radius: 7px; }
+            QTabBar::tab:selected { background: #21864b; color: white; }
+            QPushButton { background: #21864b; color: white; border: 0; padding: 10px 17px; border-radius: 7px; font-weight: bold; }
+            QPushButton:hover { background: #176b3a; }
+            QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: white; padding: 8px; border: 1px solid #cbdccf; border-radius: 6px; min-height: 20px; }
+            QTableWidget { background: white; gridline-color: #e5eee7; border: 1px solid #e1ebe3; border-radius: 8px; }
+            QHeaderView::section { background: #e6f0e8; color: #245c39; padding: 10px; border: 0; font-weight: bold; }
+            QGroupBox { background: white; border: 1px solid #dce9df; border-radius: 9px; margin-top: 12px; padding: 14px; font-weight: bold; }
+            QGroupBox::title { subcontrol-origin: margin; right: 12px; padding: 0 5px; }
         """)
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -129,13 +108,18 @@ class Omdeyar(QMainWindow):
         self.build_products()
         self.build_customers()
         self.build_sales()
+        self.build_settings()
         self.refresh_all()
+        self.backup_timer = QTimer(self)
+        self.backup_timer.timeout.connect(self.check_scheduled_backup)
+        self.backup_timer.start(60_000)
+        self.check_scheduled_backup()
 
     def page(self, title):
         page = QWidget()
         layout = QVBoxLayout(page)
         heading = QLabel(title)
-        heading.setStyleSheet("font-size: 18pt; font-weight: bold; padding: 10px;")
+        heading.setStyleSheet("font-size: 19pt; font-weight: bold; color: #176b3a; padding: 10px;")
         layout.addWidget(heading)
         self.tabs.addTab(page, title)
         return page, layout
@@ -143,23 +127,22 @@ class Omdeyar(QMainWindow):
     def build_dashboard(self):
         page, layout = self.page("داشبورد")
         self.summary = QLabel()
-        self.summary.setStyleSheet("font-size: 14pt; background: white; padding: 24px; border-radius: 8px;")
+        self.summary.setStyleSheet("font-size: 14pt; background: white; padding: 25px; border-radius: 10px;")
         layout.addWidget(self.summary)
-        note = QLabel("به عمده‌یار خوش آمدید. اطلاعات به‌صورت محلی روی همین رایانه ذخیره می‌شود.")
-        note.setStyleSheet("padding: 12px; color: #536174;")
-        layout.addWidget(note)
+        self.storage_hint = QLabel(f"ذخیره‌سازی محلی فعال است  •  {DB_PATH}")
+        self.storage_hint.setToolTip(str(DB_PATH))
+        self.storage_hint.setStyleSheet("font-size: 8pt; color: #789080; padding: 3px 8px;")
+        self.storage_hint.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        layout.addWidget(self.storage_hint)
         layout.addStretch()
 
     def build_products(self):
         page, layout = self.page("کالاها و انبار")
         bar = QHBoxLayout()
-        add = QPushButton("＋ افزودن کالا")
+        add, refresh = QPushButton("＋ افزودن کالا"), QPushButton("به‌روزرسانی")
         add.clicked.connect(self.add_product)
-        refresh = QPushButton("به‌روزرسانی")
         refresh.clicked.connect(self.refresh_products)
-        bar.addWidget(add)
-        bar.addWidget(refresh)
-        bar.addStretch()
+        bar.addWidget(add); bar.addWidget(refresh); bar.addStretch()
         layout.addLayout(bar)
         self.products_table = QTableWidget(0, 6)
         self.products_table.setHorizontalHeaderLabels(["کد", "نام کالا", "واحد", "قیمت خرید", "قیمت فروش", "موجودی"])
@@ -171,8 +154,7 @@ class Omdeyar(QMainWindow):
         bar = QHBoxLayout()
         add = QPushButton("＋ افزودن مشتری")
         add.clicked.connect(self.add_customer)
-        bar.addWidget(add)
-        bar.addStretch()
+        bar.addWidget(add); bar.addStretch()
         layout.addLayout(bar)
         self.customers_table = QTableWidget(0, 4)
         self.customers_table.setHorizontalHeaderLabels(["کد", "نام مشتری", "تلفن", "مانده حساب"])
@@ -180,7 +162,7 @@ class Omdeyar(QMainWindow):
         layout.addWidget(self.customers_table)
 
     def build_sales(self):
-        page, layout = self.page("فروش")
+        page, layout = self.page("فروش و فاکتورها")
         form = QFormLayout()
         self.sale_product = QComboBox()
         self.sale_customer = QComboBox()
@@ -188,129 +170,304 @@ class Omdeyar(QMainWindow):
         self.sale_quantity.setMaximum(1_000_000)
         self.sale_quantity.setMinimum(0.01)
         self.sale_quantity.setValue(1)
+        self.sale_quantity.setDecimals(2)
+        self.sale_unit_price = QDoubleSpinBox()
+        self.sale_unit_price.setMaximum(1_000_000_000)
+        self.sale_unit_price.setDecimals(0)
+        self.sale_unit_price.setGroupSeparatorShown(True)
+        self.sale_total_label = QLabel("۰ تومان")
+        self.sale_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
         self.sale_paid = QDoubleSpinBox()
         self.sale_paid.setMaximum(1_000_000_000)
         self.sale_paid.setGroupSeparatorShown(True)
         self.sale_paid.setDecimals(0)
         form.addRow("کالا:", self.sale_product)
-        form.addRow("مشتری (اختیاری):", self.sale_customer)
+        form.addRow("مشتری (برای فروش نسیه انتخاب شود):", self.sale_customer)
         form.addRow("تعداد:", self.sale_quantity)
-        form.addRow("مبلغ پرداختی:", self.sale_paid)
+        form.addRow("قیمت واحد:", self.sale_unit_price)
+        form.addRow("مبلغ کل فروش:", self.sale_total_label)
+        form.addRow("مبلغ دریافت‌شده:", self.sale_paid)
         layout.addLayout(form)
-        save = QPushButton("ثبت فروش")
+        self.sale_product.currentIndexChanged.connect(self.update_sale_total)
+        self.sale_quantity.valueChanged.connect(self.update_sale_total)
+        self.sale_unit_price.valueChanged.connect(self.update_sale_total)
+        self.sale_total = 0
+        self.sale_paid.setValue(0)
+        buttons = QHBoxLayout()
+        save, invoice = QPushButton("ثبت فروش و صدور فاکتور"), QPushButton("چاپ فاکتور انتخاب‌شده")
         save.clicked.connect(self.record_sale)
-        layout.addWidget(save)
-        self.sales_table = QTableWidget(0, 5)
-        self.sales_table.setHorizontalHeaderLabels(["شماره", "مشتری", "مبلغ کل", "پرداختی", "تاریخ و ساعت"])
+        invoice.clicked.connect(self.print_selected_invoice)
+        buttons.addWidget(save); buttons.addWidget(invoice); buttons.addStretch()
+        layout.addLayout(buttons)
+        self.sales_table = QTableWidget(0, 6)
+        self.sales_table.setHorizontalHeaderLabels(["شماره", "مشتری", "مبلغ کل", "دریافتی", "مانده", "تاریخ و ساعت"])
         self.prepare_table(self.sales_table)
+        self.sales_table.cellDoubleClicked.connect(lambda *_: self.print_selected_invoice())
         layout.addWidget(self.sales_table)
+        hint = QLabel("برای مشاهده و چاپ فاکتور، روی ردیف فروش دوبار کلیک کنید.")
+        hint.setStyleSheet("color:#718477; padding:4px;")
+        layout.addWidget(hint)
+
+    def build_settings(self):
+        page, layout = self.page("تنظیمات و پشتیبان‌گیری")
+        group = QGroupBox("ارسال خودکار نسخه پشتیبان به ایمیل")
+        form = QFormLayout(group)
+        self.backup_enabled = QCheckBox("فعال‌سازی پشتیبان‌گیری ایمیلی")
+        self.backup_host = QLineEdit(self.settings.value("mail/host", "smtp.gmail.com"))
+        self.backup_port = QSpinBox(); self.backup_port.setRange(1, 65535); self.backup_port.setValue(int(self.settings.value("mail/port", 465)))
+        self.backup_sender = QLineEdit(self.settings.value("mail/sender", ""))
+        self.backup_password = QLineEdit(self.settings.value("mail/password", "")); self.backup_password.setEchoMode(QLineEdit.Password)
+        self.backup_receiver = QLineEdit(self.settings.value("mail/receiver", ""))
+        self.backup_interval = QComboBox()
+        self.backup_interval.addItem("هر روز", 1); self.backup_interval.addItem("هر ۳ روز", 3); self.backup_interval.addItem("هر هفته", 7); self.backup_interval.addItem("هر ماه", 30)
+        current_interval = int(self.settings.value("mail/interval_days", 7))
+        self.backup_interval.setCurrentIndex(max(0, self.backup_interval.findData(current_interval)))
+        self.backup_enabled.setChecked(self.settings.value("mail/enabled", "false") == "true")
+        form.addRow(self.backup_enabled)
+        form.addRow("سرور SMTP:", self.backup_host)
+        form.addRow("پورت امن:", self.backup_port)
+        form.addRow("ایمیل فرستنده:", self.backup_sender)
+        form.addRow("رمز برنامه ایمیل:", self.backup_password)
+        form.addRow("ایمیل دریافت‌کننده:", self.backup_receiver)
+        form.addRow("فاصله ارسال:", self.backup_interval)
+        layout.addWidget(group)
+        note = QLabel("برای Gmail باید «App Password» بسازی؛ رمز اصلی ایمیل را وارد نکن. برنامه به اینترنت نیاز دارد و نسخه پشتیبان شامل اطلاعات مشتریان و فروش است. تنظیمات ایمیل روی همین رایانه ذخیره می‌شود.")
+        note.setWordWrap(True); note.setStyleSheet("color:#65786b; padding:10px;")
+        layout.addWidget(note)
+        buttons = QHBoxLayout()
+        save = QPushButton("ذخیره تنظیمات")
+        test = QPushButton("ارسال نسخه پشتیبان آزمایشی")
+        local = QPushButton("ذخیره نسخه پشتیبان روی رایانه")
+        save.clicked.connect(self.save_backup_settings)
+        test.clicked.connect(lambda: self.send_backup(testing=True))
+        local.clicked.connect(self.save_local_backup)
+        buttons.addWidget(save); buttons.addWidget(test); buttons.addWidget(local); buttons.addStretch()
+        layout.addLayout(buttons)
+        layout.addStretch()
 
     def prepare_table(self, table):
         table.setEditTriggers(QTableWidget.NoEditTriggers)
         table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         table.verticalHeader().setVisible(False)
 
     def add_product(self):
-        d = EntryDialog("افزودن کالا", [
-            ("name", "نام کالا", "text"), ("unit", "واحد (عدد، کیلو...)", "text"),
-            ("buy", "قیمت خرید", "number"), ("sell", "قیمت فروش", "number"),
-            ("stock", "موجودی اولیه", "number")], self)
+        d = EntryDialog("افزودن کالا", [("name","نام کالا","text"),("unit","واحد (عدد، کیلو...)","text"),("buy","قیمت خرید","number"),("sell","قیمت فروش","number"),("stock","موجودی اولیه","number")], self)
         if d.exec() == QDialog.Accepted:
             v = d.data()
             if not v["name"]:
-                QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید.")
-                return
-            self.db.run("INSERT INTO products(name,unit,buy_price,sell_price,stock) VALUES(?,?,?,?,?)",
-                        (v["name"], v["unit"] or "عدد", v["buy"], v["sell"], v["stock"]))
-            self.refresh_all()
+                QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
+            self.db.conn.execute("INSERT INTO products(name,unit,buy_price,sell_price,stock) VALUES(?,?,?,?,?)", (v["name"],v["unit"] or "عدد",v["buy"],v["sell"],v["stock"]))
+            self.db.conn.commit(); self.refresh_all()
 
     def add_customer(self):
-        d = EntryDialog("افزودن مشتری", [
-            ("name", "نام مشتری", "text"), ("phone", "شماره تماس", "text")], self)
+        d = EntryDialog("افزودن مشتری", [("name","نام مشتری","text"),("phone","شماره تماس","text")], self)
         if d.exec() == QDialog.Accepted:
             v = d.data()
             if not v["name"]:
-                QMessageBox.warning(self, "خطا", "نام مشتری را وارد کنید.")
-                return
-            self.db.run("INSERT INTO customers(name,phone) VALUES(?,?)", (v["name"], v["phone"]))
-            self.refresh_all()
+                QMessageBox.warning(self, "خطا", "نام مشتری را وارد کنید."); return
+            self.db.conn.execute("INSERT INTO customers(name,phone) VALUES(?,?)", (v["name"],v["phone"]))
+            self.db.conn.commit(); self.refresh_all()
+
+    def update_sale_total(self, *_):
+        if not hasattr(self, "sale_product") or self.sale_product.currentData() is None:
+            self.sale_total = 0
+            self.sale_total_label.setText("۰ تومان")
+            return
+        row = self.db.rows("SELECT sell_price FROM products WHERE id=?", (self.sale_product.currentData(),))
+        if not row: return
+        price = row[0][0]
+        if self.sale_unit_price.value() != price and self.sale_product.currentIndex() >= 0:
+            self.sale_unit_price.blockSignals(True); self.sale_unit_price.setValue(price); self.sale_unit_price.blockSignals(False)
+        self.sale_total = round(self.sale_quantity.value() * self.sale_unit_price.value())
+        self.sale_total_label.setText(f"{money(self.sale_total)} تومان")
 
     def record_sale(self):
         if self.sale_product.count() == 0:
-            QMessageBox.warning(self, "فروش", "ابتدا یک کالا ثبت کنید.")
-            return
+            QMessageBox.warning(self, "فروش", "ابتدا یک کالا ثبت کنید."); return
         product_id = self.sale_product.currentData()
-        product = self.db.rows("SELECT name,sell_price,stock FROM products WHERE id=?", (product_id,))[0]
+        product = self.db.rows("SELECT name,sell_price,stock FROM products WHERE id=?", (product_id,))
+        if not product: return
+        name, _, stock = product[0]
         qty = self.sale_quantity.value()
-        if qty > product[2]:
-            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {product[0]} کافی نیست. موجودی فعلی: {product[2]:g}")
-            return
-        total = qty * product[1]
+        unit_price = self.sale_unit_price.value()
+        total = round(qty * unit_price)
         paid = self.sale_paid.value()
         customer_id = self.sale_customer.currentData()
+        if qty <= 0 or unit_price < 0 or total <= 0:
+            QMessageBox.warning(self, "مبلغ نامعتبر", "تعداد و قیمت واحد را بررسی کنید."); return
+        if qty > stock:
+            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی فعلی: {stock:g}"); return
         if paid > total:
-            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ پرداختی نمی‌تواند بیشتر از مبلغ کل باشد.")
-            return
+            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ دریافتی نمی‌تواند بیشتر از مبلغ کل باشد."); return
+        if customer_id is None and paid != total:
+            QMessageBox.warning(self, "فروش نقدی", "برای فروش نقدی، مبلغ دریافتی باید برابر مبلغ کل باشد. برای ثبت نسیه، مشتری را انتخاب کنید."); return
         try:
             cur = self.db.conn.cursor()
-            cur.execute("INSERT INTO sales(customer_id,total,paid,created_at) VALUES(?,?,?,?)",
-                        (customer_id, total, paid, datetime.now().strftime("%Y-%m-%d %H:%M")))
+            cur.execute("INSERT INTO sales(customer_id,total,paid,created_at) VALUES(?,?,?,?)", (customer_id,total,paid,datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
             sale_id = cur.lastrowid
-            cur.execute("INSERT INTO sale_items(sale_id,product_id,quantity,unit_price) VALUES(?,?,?,?)",
-                        (sale_id, product_id, qty, product[1]))
-            cur.execute("UPDATE products SET stock=stock-? WHERE id=?", (qty, product_id))
+            cur.execute("INSERT INTO sale_items(sale_id,product_id,quantity,unit_price) VALUES(?,?,?,?)", (sale_id,product_id,qty,unit_price))
+            cur.execute("UPDATE products SET stock=stock-? WHERE id=?", (qty,product_id))
             if customer_id and total > paid:
-                cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (total-paid, customer_id))
+                cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (total-paid,customer_id))
             self.db.conn.commit()
         except Exception as e:
-            self.db.conn.rollback()
-            QMessageBox.critical(self, "خطا", str(e))
-            return
-        QMessageBox.information(self, "ثبت فروش", f"فروش با موفقیت ثبت شد.\nمبلغ کل: {money(total)}")
-        self.sale_paid.setValue(0)
+            self.db.conn.rollback(); QMessageBox.critical(self, "خطا", str(e)); return
         self.refresh_all()
+        self.show_invoice(sale_id, print_now=True)
+        self.sale_quantity.setValue(1); self.sale_paid.setValue(0)
+
+    def invoice_html(self, sale_id):
+        sale = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),COALESCE(c.phone,''),s.total,s.paid,s.created_at
+                               FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?""", (sale_id,))
+        if not sale: return ""
+        sid, customer, phone, total, paid, created = sale[0]
+        items = self.db.rows("""SELECT p.name,p.unit,si.quantity,si.unit_price,si.quantity*si.unit_price
+                                FROM sale_items si JOIN products p ON p.id=si.product_id WHERE si.sale_id=?""", (sale_id,))
+        rows = "".join(f"<tr><td>{n}</td><td>{q:g} {u}</td><td>{money(p)}</td><td>{money(t)}</td></tr>" for n,u,q,p,t in items)
+        return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
+        <h2 style="text-align:center;color:#21864b">عمده‌یار</h2><h3 style="text-align:center">فاکتور فروش شماره {sid}</h3>
+        <p>تاریخ: {created}<br>مشتری: {customer}<br>تلفن: {phone}</p>
+        <table width="100%" border="1" cellspacing="0" cellpadding="7"><tr><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد (تومان)</th><th>مبلغ (تومان)</th></tr>{rows}</table>
+        <h3>جمع کل: {money(total)} تومان</h3><p>مبلغ دریافتی: {money(paid)} تومان<br>مانده: {money(total-paid)} تومان</p>
+        <p style="text-align:center">با تشکر از خرید شما</p></body></html>"""
+
+    def show_invoice(self, sale_id, print_now=False):
+        from PySide6.QtGui import QTextDocument
+        doc = QTextDocument(); doc.setHtml(self.invoice_html(sale_id))
+        printer = QPrinter(QPrinter.HighResolution)
+        if print_now:
+            dialog = QPrintDialog(printer, self)
+            if dialog.exec() == QDialog.Accepted: doc.print_(printer)
+        else:
+            preview = QDialog(self); preview.setWindowTitle(f"فاکتور شماره {sale_id}"); preview.resize(600,700)
+            from PySide6.QtWidgets import QTextBrowser
+            browser = QTextBrowser(); browser.setHtml(self.invoice_html(sale_id))
+            lay = QVBoxLayout(preview); lay.addWidget(browser)
+            btn = QPushButton("چاپ"); btn.clicked.connect(lambda: self.print_invoice_document(sale_id))
+            lay.addWidget(btn); preview.exec()
+
+    def print_invoice_document(self, sale_id):
+        from PySide6.QtGui import QTextDocument
+        doc = QTextDocument(); doc.setHtml(self.invoice_html(sale_id))
+        printer = QPrinter(QPrinter.HighResolution)
+        if QPrintDialog(printer, self).exec() == QDialog.Accepted: doc.print_(printer)
+
+    def print_selected_invoice(self):
+        row = self.sales_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "فاکتور", "ابتدا یک ردیف از فاکتورها را انتخاب کنید."); return
+        item = self.sales_table.item(row, 0)
+        if item: self.show_invoice(int(item.text()), print_now=False)
 
     def refresh_products(self):
         rows = self.db.rows("SELECT id,name,unit,buy_price,sell_price,stock FROM products ORDER BY id DESC")
-        self.fill_table(self.products_table, [[r[0], r[1], r[2], money(r[3]), money(r[4]), f"{r[5]:g}"] for r in rows])
+        self.fill_table(self.products_table, [[r[0],r[1],r[2],money(r[3]),money(r[4]),f"{r[5]:g}"] for r in rows])
 
     def refresh_customers(self):
         rows = self.db.rows("SELECT id,name,phone,balance FROM customers ORDER BY id DESC")
-        self.fill_table(self.customers_table, [[r[0], r[1], r[2], money(r[3])] for r in rows])
+        self.fill_table(self.customers_table, [[r[0],r[1],r[2],money(r[3])] for r in rows])
 
     def refresh_sales(self):
-        rows = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),s.total,s.paid,s.created_at
+        rows = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),s.total,s.paid,s.total-s.paid,s.created_at
                                FROM sales s LEFT JOIN customers c ON c.id=s.customer_id ORDER BY s.id DESC""")
-        self.fill_table(self.sales_table, [[r[0], r[1], money(r[2]), money(r[3]), r[4]] for r in rows])
+        self.fill_table(self.sales_table, [[r[0],r[1],money(r[2]),money(r[3]),money(r[4]),r[5]] for r in rows])
 
     def fill_table(self, table, rows):
         table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             for j, value in enumerate(row):
-                item = QTableWidgetItem(str(value))
-                item.setTextAlignment(Qt.AlignCenter)
-                table.setItem(i, j, item)
+                item = QTableWidgetItem(str(value)); item.setTextAlignment(Qt.AlignCenter); table.setItem(i,j,item)
 
     def refresh_all(self):
-        self.refresh_products()
-        self.refresh_customers()
-        self.refresh_sales()
-        self.sale_product.clear()
-        for pid, name, price, stock in self.db.rows("SELECT id,name,sell_price,stock FROM products ORDER BY name"):
-            self.sale_product.addItem(f"{name} | {money(price)} | موجودی: {stock:g}", pid)
-        self.sale_customer.clear()
-        self.sale_customer.addItem("فروش نقدی / بدون مشتری", None)
-        for cid, name in self.db.rows("SELECT id,name FROM customers ORDER BY name"):
-            self.sale_customer.addItem(name, cid)
+        self.refresh_products(); self.refresh_customers(); self.refresh_sales()
+        if hasattr(self, "sale_product"):
+            current = self.sale_product.currentData()
+            self.sale_product.blockSignals(True); self.sale_product.clear()
+            for pid,name,price,stock in self.db.rows("SELECT id,name,sell_price,stock FROM products ORDER BY name"):
+                self.sale_product.addItem(f"{name} | {money(price)} | موجودی: {stock:g}",pid)
+            idx = self.sale_product.findData(current)
+            if idx >= 0: self.sale_product.setCurrentIndex(idx)
+            self.sale_product.blockSignals(False)
+            if self.sale_product.count(): self.sale_unit_price.setValue(self.sale_product.currentData() and self.db.rows("SELECT sell_price FROM products WHERE id=?", (self.sale_product.currentData(),))[0][0] or 0)
+            self.sale_customer.clear(); self.sale_customer.addItem("فروش نقدی",None)
+            for cid,name in self.db.rows("SELECT id,name FROM customers ORDER BY name"): self.sale_customer.addItem(name,cid)
+            self.update_sale_total()
         products = self.db.rows("SELECT COUNT(*) FROM products")[0][0]
         customers = self.db.rows("SELECT COUNT(*) FROM customers")[0][0]
         today = datetime.now().strftime("%Y-%m-%d")
-        daily = self.db.rows("SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at LIKE ?", (today+"%",))[0][0]
-        self.summary.setText(
-            f"تعداد کالاها: {products}\nتعداد مشتریان: {customers}\nفروش امروز: {money(daily)} تومان\n\n"
-            f"محل ذخیره اطلاعات: {DB_PATH}"
-        )
+        daily = self.db.rows("SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at LIKE ?",(today+"%",))[0][0]
+        self.summary.setText(f"تعداد کالاها: {products}\nتعداد مشتریان: {customers}\nفروش امروز: {money(daily)} تومان")
+        self.storage_hint.setText(f"ذخیره‌سازی محلی فعال است  •  {DB_PATH}")
+
+    def save_backup_settings(self):
+        self.settings.setValue("mail/enabled", "true" if self.backup_enabled.isChecked() else "false")
+        self.settings.setValue("mail/host", self.backup_host.text().strip())
+        self.settings.setValue("mail/port", self.backup_port.value())
+        self.settings.setValue("mail/sender", self.backup_sender.text().strip())
+        self.settings.setValue("mail/password", self.backup_password.text())
+        self.settings.setValue("mail/receiver", self.backup_receiver.text().strip())
+        self.settings.setValue("mail/interval_days", self.backup_interval.currentData())
+        self.settings.sync()
+        QMessageBox.information(self,"تنظیمات","تنظیمات پشتیبان‌گیری ذخیره شد.")
+
+    def create_backup(self):
+        target = APP_DIR / f"omdeyar-backup-{datetime.now():%Y%m%d-%H%M%S}.db"
+        dest = sqlite3.connect(target)
+        self.db.conn.backup(dest)
+        dest.close()
+        return target
+
+    def save_local_backup(self):
+        path, _ = QFileDialog.getSaveFileName(self,"ذخیره نسخه پشتیبان",str(APP_DIR / "omdeyar-backup.db"),"Database (*.db)")
+        if not path: return
+        dest = sqlite3.connect(path)
+        self.db.conn.backup(dest); dest.close()
+        QMessageBox.information(self,"پشتیبان","نسخه پشتیبان با موفقیت ذخیره شد.")
+
+    def send_backup(self, testing=False):
+        self.save_backup_settings_silent()
+        required = [self.backup_host.text().strip(),self.backup_sender.text().strip(),self.backup_password.text(),self.backup_receiver.text().strip()]
+        if not all(required):
+            QMessageBox.warning(self,"تنظیم ایمیل","سرور، ایمیل فرستنده، رمز برنامه و ایمیل دریافت‌کننده را کامل کنید."); return
+        backup = self.create_backup()
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = "نسخه پشتیبان عمده‌یار" + (" - آزمایشی" if testing else "")
+            msg["From"] = self.backup_sender.text().strip()
+            msg["To"] = self.backup_receiver.text().strip()
+            msg.set_content("نسخه پشتیبان پایگاه داده عمده‌یار پیوست شده است. این فایل حاوی اطلاعات فروش و مشتریان است؛ آن را محرمانه نگه دارید.")
+            msg.add_attachment(backup.read_bytes(), maintype="application", subtype="octet-stream", filename=backup.name)
+            with smtplib.SMTP_SSL(self.backup_host.text().strip(),self.backup_port.value(),timeout=25) as server:
+                server.login(self.backup_sender.text().strip(),self.backup_password.text())
+                server.send_message(msg)
+            self.settings.setValue("mail/last_backup",datetime.now().isoformat(timespec="seconds"))
+            QMessageBox.information(self,"پشتیبان ایمیلی","نسخه پشتیبان با موفقیت ایمیل شد.")
+        except Exception as e:
+            QMessageBox.critical(self,"خطا در ارسال",f"ارسال ایمیل انجام نشد:\n{e}")
+        finally:
+            try: backup.unlink()
+            except OSError: pass
+
+    def save_backup_settings_silent(self):
+        self.settings.setValue("mail/host",self.backup_host.text().strip())
+        self.settings.setValue("mail/port",self.backup_port.value())
+        self.settings.setValue("mail/sender",self.backup_sender.text().strip())
+        self.settings.setValue("mail/password",self.backup_password.text())
+        self.settings.setValue("mail/receiver",self.backup_receiver.text().strip())
+        self.settings.setValue("mail/interval_days",self.backup_interval.currentData())
+        self.settings.setValue("mail/enabled","true" if self.backup_enabled.isChecked() else "false")
+        self.settings.sync()
+
+    def check_scheduled_backup(self):
+        if self.settings.value("mail/enabled","false") != "true": return
+        last = self.settings.value("mail/last_backup","")
+        try: last_dt = datetime.fromisoformat(last) if last else datetime.min
+        except ValueError: last_dt = datetime.min
+        interval = int(self.settings.value("mail/interval_days",7))
+        if datetime.now() - last_dt >= timedelta(days=interval):
+            self.send_backup(testing=False)
 
 
 if __name__ == "__main__":
