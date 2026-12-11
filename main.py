@@ -45,6 +45,9 @@ class Database:
         self.conn.executescript("""
         CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY AUTOINCREMENT,supplier_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(supplier_id) REFERENCES suppliers(id));
+        CREATE TABLE IF NOT EXISTS purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT,purchase_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_cost REAL NOT NULL,FOREIGN KEY(purchase_id) REFERENCES purchases(id),FOREIGN KEY(product_id) REFERENCES products(id));
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(customer_id) REFERENCES customers(id));
         CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT,sale_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_price REAL NOT NULL,FOREIGN KEY(sale_id) REFERENCES sales(id),FOREIGN KEY(product_id) REFERENCES products(id));
         CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -122,6 +125,8 @@ class Omdeyar(QMainWindow):
         self.build_dashboard()
         self.build_products()
         self.build_customers()
+        self.build_suppliers()
+        self.build_purchases()
         self.build_sales()
         self.build_settings()
         self.refresh_all()
@@ -175,6 +180,67 @@ class Omdeyar(QMainWindow):
         self.customers_table.setHorizontalHeaderLabels(["کد", "نام مشتری", "تلفن", "مانده حساب"])
         self.prepare_table(self.customers_table)
         layout.addWidget(self.customers_table)
+
+    def build_suppliers(self):
+        page, layout = self.page("تأمین‌کنندگان")
+        bar = QHBoxLayout()
+        add = QPushButton("＋ افزودن تأمین‌کننده")
+        add.clicked.connect(self.add_supplier)
+        bar.addWidget(add); bar.addStretch()
+        layout.addLayout(bar)
+        self.suppliers_table = QTableWidget(0, 4)
+        self.suppliers_table.setHorizontalHeaderLabels(["کد", "نام تأمین‌کننده", "تلفن", "مانده حساب"])
+        self.prepare_table(self.suppliers_table)
+        layout.addWidget(self.suppliers_table)
+
+    def build_purchases(self):
+        page, layout = self.page("خرید و ورود موجودی")
+        form = QFormLayout()
+        self.purchase_supplier = QComboBox()
+        self.purchase_product = QComboBox()
+        self.purchase_quantity = QDoubleSpinBox()
+        self.purchase_quantity.setRange(0.001, 1_000_000)
+        self.purchase_quantity.setDecimals(3)
+        self.purchase_quantity.setValue(1)
+        self.purchase_unit_cost = QDoubleSpinBox()
+        configure_money_spin(self.purchase_unit_cost, 0)
+        self.purchase_total_label = QLabel("۰ ریال")
+        self.purchase_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
+        self.purchase_paid = QDoubleSpinBox()
+        configure_money_spin(self.purchase_paid, 0)
+        form.addRow("تأمین‌کننده (اختیاری برای خرید نقدی):", self.purchase_supplier)
+        form.addRow("انتخاب کالا:", self.purchase_product)
+        form.addRow("تعداد ورودی:", self.purchase_quantity)
+        form.addRow("قیمت خرید هر واحد (ریال):", self.purchase_unit_cost)
+        layout.addLayout(form)
+
+        bar = QHBoxLayout()
+        add_item = QPushButton("＋ افزودن کالا به خرید")
+        remove_item = QPushButton("حذف قلم انتخاب‌شده")
+        add_item.clicked.connect(self.add_purchase_item)
+        remove_item.clicked.connect(self.remove_purchase_item)
+        bar.addWidget(add_item); bar.addWidget(remove_item); bar.addStretch()
+        layout.addLayout(bar)
+        self.purchase_cart = []
+        self.purchase_cart_table = QTableWidget(0, 5)
+        self.purchase_cart_table.setHorizontalHeaderLabels(["کد کالا", "نام کالا", "تعداد", "قیمت خرید واحد (ریال)", "جمع (ریال)"])
+        self.prepare_table(self.purchase_cart_table)
+        layout.addWidget(self.purchase_cart_table)
+        form.addRow("جمع کل خرید:", self.purchase_total_label)
+        form.addRow("مبلغ پرداخت‌شده (ریال):", self.purchase_paid)
+        self.purchase_product.currentIndexChanged.connect(self.on_purchase_product_changed)
+        self.purchase_quantity.valueChanged.connect(self.update_purchase_total)
+        self.purchase_unit_cost.valueChanged.connect(self.update_purchase_total)
+        self.purchase_supplier.currentIndexChanged.connect(self.update_purchase_total)
+        buttons = QHBoxLayout()
+        save = QPushButton("ثبت خرید و افزایش موجودی")
+        save.clicked.connect(self.record_purchase)
+        buttons.addWidget(save); buttons.addStretch()
+        layout.addLayout(buttons)
+        self.purchases_table = QTableWidget(0, 6)
+        self.purchases_table.setHorizontalHeaderLabels(["شماره", "تأمین‌کننده", "مبلغ کل", "پرداختی", "مانده", "تاریخ و ساعت"])
+        self.prepare_table(self.purchases_table)
+        layout.addWidget(self.purchases_table)
 
     def build_sales(self):
         page, layout = self.page("فروش و فاکتورها")
@@ -304,6 +370,125 @@ class Omdeyar(QMainWindow):
                 QMessageBox.warning(self, "خطا", "نام مشتری را وارد کنید."); return
             self.db.conn.execute("INSERT INTO customers(name,phone) VALUES(?,?)", (v["name"],v["phone"]))
             self.db.conn.commit(); self.refresh_all()
+
+    def add_supplier(self):
+        d = EntryDialog("افزودن تأمین‌کننده", [("name","نام تأمین‌کننده","text"),("phone","شماره تماس","text")], self)
+        if d.exec() == QDialog.Accepted:
+            v = d.data()
+            if not v["name"]:
+                QMessageBox.warning(self, "خطا", "نام تأمین‌کننده را وارد کنید."); return
+            self.db.conn.execute("INSERT INTO suppliers(name,phone) VALUES(?,?)", (v["name"],v["phone"]))
+            self.db.conn.commit(); self.refresh_all()
+
+    def on_purchase_product_changed(self, *_):
+        product_id = self.purchase_product.currentData()
+        if product_id is None:
+            self.purchase_unit_cost.setValue(0)
+            return
+        row = self.db.rows("SELECT buy_price FROM products WHERE id=?", (product_id,))
+        if row:
+            self.purchase_unit_cost.setValue(row[0][0])
+
+    def update_purchase_total(self, *_):
+        total = round(sum(item["quantity"] * item["unit_cost"] for item in self.purchase_cart))
+        self.purchase_total_label.setText(f"{money(total)} ریال")
+        if self.purchase_supplier.currentData() is None:
+            self.purchase_paid.setValue(total)
+
+    def add_purchase_item(self):
+        product_id = self.purchase_product.currentData()
+        if product_id is None:
+            QMessageBox.warning(self, "خرید", "ابتدا کالا ثبت کنید.")
+            return
+        row = self.db.rows("SELECT name,unit FROM products WHERE id=?", (product_id,))
+        if not row:
+            return
+        name, unit = row[0]
+        quantity, unit_cost = self.purchase_quantity.value(), self.purchase_unit_cost.value()
+        if quantity <= 0 or unit_cost <= 0:
+            QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت خرید باید بیشتر از صفر باشند.")
+            return
+        self.purchase_cart.append({
+            "product_id": product_id, "name": name, "unit": unit,
+            "quantity": quantity, "unit_cost": unit_cost
+        })
+        self.refresh_purchase_cart()
+        self.purchase_quantity.setValue(1)
+
+    def refresh_purchase_cart(self):
+        self.purchase_cart_table.setRowCount(len(self.purchase_cart))
+        for row, item in enumerate(self.purchase_cart):
+            values = [
+                item["product_id"], item["name"],
+                f'{item["quantity"]:g} {item["unit"]}',
+                money(item["unit_cost"]), money(item["quantity"] * item["unit_cost"])
+            ]
+            for col, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                cell.setTextAlignment(Qt.AlignCenter)
+                self.purchase_cart_table.setItem(row, col, cell)
+        self.update_purchase_total()
+
+    def remove_purchase_item(self):
+        row = self.purchase_cart_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "خرید", "ابتدا قلم موردنظر را انتخاب کنید.")
+            return
+        self.purchase_cart.pop(row)
+        self.refresh_purchase_cart()
+
+    def record_purchase(self):
+        if not self.purchase_cart:
+            QMessageBox.warning(self, "خرید", "حداقل یک کالا به خرید اضافه کنید.")
+            return
+        supplier_id = self.purchase_supplier.currentData()
+        total = round(sum(item["quantity"] * item["unit_cost"] for item in self.purchase_cart))
+        paid = self.purchase_paid.value()
+        if total <= 0 or paid > total:
+            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ خرید یا مبلغ پرداختی را بررسی کنید.")
+            return
+        if supplier_id is None and paid != total:
+            QMessageBox.warning(self, "خرید نقدی", "برای ثبت خرید نسیه یا دارای مانده، تأمین‌کننده را انتخاب کنید.")
+            return
+        try:
+            cur = self.db.conn.cursor()
+            cur.execute("BEGIN")
+            cur.execute(
+                "INSERT INTO purchases(supplier_id,total,paid,created_at) VALUES(?,?,?,?)",
+                (supplier_id, total, paid, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+            )
+            purchase_id = cur.lastrowid
+            for item in self.purchase_cart:
+                old = cur.execute(
+                    "SELECT buy_price,stock FROM products WHERE id=?",
+                    (item["product_id"],)
+                ).fetchone()
+                if not old:
+                    raise ValueError(f'کالای «{item["name"]}» دیگر در فهرست وجود ندارد.')
+                old_cost, old_stock = old
+                new_stock = old_stock + item["quantity"]
+                # میانگین موزون بهای موجودی برای ثبت بهای خرید جاری کالا
+                average_cost = ((old_cost * old_stock) + (item["unit_cost"] * item["quantity"])) / new_stock if new_stock else item["unit_cost"]
+                cur.execute(
+                    "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost) VALUES(?,?,?,?)",
+                    (purchase_id, item["product_id"], item["quantity"], item["unit_cost"])
+                )
+                cur.execute(
+                    "UPDATE products SET stock=?,buy_price=? WHERE id=?",
+                    (new_stock, average_cost, item["product_id"])
+                )
+            if supplier_id is not None and total > paid:
+                cur.execute("UPDATE suppliers SET balance=balance+? WHERE id=?", (total-paid, supplier_id))
+            self.db.conn.commit()
+        except Exception as e:
+            self.db.conn.rollback()
+            QMessageBox.critical(self, "خطا در ثبت خرید", str(e))
+            return
+        self.purchase_cart.clear()
+        self.refresh_purchase_cart()
+        self.purchase_paid.setValue(0)
+        self.refresh_all()
+        QMessageBox.information(self, "خرید ثبت شد", f"خرید شماره {purchase_id} ثبت شد و موجودی کالاها افزایش یافت.")
 
     def on_sale_product_changed(self, *_):
         product_id = self.sale_product.currentData()
@@ -471,6 +656,15 @@ class Omdeyar(QMainWindow):
         rows = self.db.rows("SELECT id,name,phone,balance FROM customers ORDER BY id DESC")
         self.fill_table(self.customers_table, [[r[0],r[1],r[2],money(r[3])+" ریال"] for r in rows])
 
+    def refresh_suppliers(self):
+        rows = self.db.rows("SELECT id,name,phone,balance FROM suppliers ORDER BY id DESC")
+        self.fill_table(self.suppliers_table, [[r[0],r[1],r[2],money(r[3])+" ریال"] for r in rows])
+
+    def refresh_purchases(self):
+        rows = self.db.rows("""SELECT p.id,COALESCE(s.name,'خرید نقدی'),p.total,p.paid,p.total-p.paid,p.created_at
+                               FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC""")
+        self.fill_table(self.purchases_table, [[r[0],r[1],money(r[2])+" ریال",money(r[3])+" ریال",money(r[4])+" ریال",r[5]] for r in rows])
+
     def refresh_sales(self):
         rows = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),s.total,s.paid,s.total-s.paid,s.created_at
                                FROM sales s LEFT JOIN customers c ON c.id=s.customer_id ORDER BY s.id DESC""")
@@ -483,7 +677,30 @@ class Omdeyar(QMainWindow):
                 item = QTableWidgetItem(str(value)); item.setTextAlignment(Qt.AlignCenter); table.setItem(i,j,item)
 
     def refresh_all(self):
-        self.refresh_products(); self.refresh_customers(); self.refresh_sales()
+        self.refresh_products(); self.refresh_customers(); self.refresh_suppliers(); self.refresh_purchases(); self.refresh_sales()
+        if hasattr(self, "purchase_product"):
+            current_product = self.purchase_product.currentData()
+            self.purchase_product.blockSignals(True)
+            self.purchase_product.clear()
+            for pid, name, price, stock in self.db.rows("SELECT id,name,buy_price,stock FROM products ORDER BY name"):
+                self.purchase_product.addItem(f"{name} | خرید: {money(price)} ریال | موجودی: {stock:g}", pid)
+            index = self.purchase_product.findData(current_product)
+            if index >= 0:
+                self.purchase_product.setCurrentIndex(index)
+            self.purchase_product.blockSignals(False)
+            if self.purchase_product.count():
+                selected = self.purchase_product.currentData()
+                self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0])
+            current_supplier = self.purchase_supplier.currentData()
+            self.purchase_supplier.blockSignals(True)
+            self.purchase_supplier.clear()
+            self.purchase_supplier.addItem("خرید نقدی / بدون تأمین‌کننده", None)
+            for sid, name in self.db.rows("SELECT id,name FROM suppliers ORDER BY name"):
+                self.purchase_supplier.addItem(name, sid)
+            supplier_index = self.purchase_supplier.findData(current_supplier)
+            self.purchase_supplier.setCurrentIndex(supplier_index if supplier_index >= 0 else 0)
+            self.purchase_supplier.blockSignals(False)
+            self.refresh_purchase_cart()
         if hasattr(self, "sale_product"):
             current = self.sale_product.currentData()
             self.sale_product.blockSignals(True); self.sale_product.clear()
