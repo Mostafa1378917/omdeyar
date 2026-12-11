@@ -50,6 +50,8 @@ class Database:
         CREATE TABLE IF NOT EXISTS purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT,purchase_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_cost REAL NOT NULL,conversion_factor REAL NOT NULL DEFAULT 1,display_unit TEXT NOT NULL DEFAULT '',FOREIGN KEY(purchase_id) REFERENCES purchases(id),FOREIGN KEY(product_id) REFERENCES products(id));
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(customer_id) REFERENCES customers(id));
         CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT,sale_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_price REAL NOT NULL,conversion_factor REAL NOT NULL DEFAULT 1,display_unit TEXT NOT NULL DEFAULT '',price_level TEXT NOT NULL DEFAULT 'retail',FOREIGN KEY(sale_id) REFERENCES sales(id),FOREIGN KEY(product_id) REFERENCES products(id));
+        CREATE TABLE IF NOT EXISTS account_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,entity_type TEXT NOT NULL,entity_id INTEGER NOT NULL,transaction_type TEXT NOT NULL,amount REAL NOT NULL,description TEXT DEFAULT '',reference_id INTEGER,created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_account_transactions_entity ON account_transactions(entity_type,entity_id,created_at);
         CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
         # افزودن ستون‌ها به دیتابیس‌های نصب‌شده قبلی بدون حذف اطلاعات
@@ -72,6 +74,17 @@ class Database:
             self.conn.execute("UPDATE sales SET total=total*10, paid=paid*10")
             self.conn.execute("UPDATE sale_items SET unit_price=unit_price*10")
             self.conn.execute("INSERT INTO app_meta(key,value) VALUES('currency_rial_migration_v1','done')")
+        # مانده‌های قدیمی را به‌عنوان مانده افتتاحیه وارد دفتر گردش می‌کنیم.
+        opening = self.conn.execute("SELECT value FROM app_meta WHERE key='account_opening_ledger_v1'").fetchone()
+        if not opening:
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            for entity_type, table in (("customer", "customers"), ("supplier", "suppliers")):
+                for entity_id, balance in self.conn.execute(f"SELECT id,balance FROM {table} WHERE balance>0").fetchall():
+                    self.conn.execute(
+                        "INSERT INTO account_transactions(entity_type,entity_id,transaction_type,amount,description,created_at) VALUES(?,?,?,?,?,?)",
+                        (entity_type, entity_id, "opening", balance, "مانده افتتاحیه هنگام ارتقای نرم‌افزار", now)
+                    )
+            self.conn.execute("INSERT INTO app_meta(key,value) VALUES('account_opening_ledger_v1','done')")
         self.conn.commit()
 
     def rows(self, sql, args=()):
@@ -89,7 +102,7 @@ class EntryDialog(QDialog):
         for key, label, kind in fields:
             if kind == "number":
                 widget = QDoubleSpinBox()
-                configure_money_spin(widget, 2)
+                configure_money_spin(widget, 4)
             else:
                 widget = QLineEdit()
             self.values[key] = widget
@@ -138,6 +151,7 @@ class Omdeyar(QMainWindow):
         self.build_products()
         self.build_customers()
         self.build_suppliers()
+        self.build_accounts()
         self.build_purchases()
         self.build_sales()
         self.build_settings()
@@ -204,6 +218,36 @@ class Omdeyar(QMainWindow):
         self.suppliers_table.setHorizontalHeaderLabels(["کد", "نام تأمین‌کننده", "تلفن", "مانده حساب"])
         self.prepare_table(self.suppliers_table)
         layout.addWidget(self.suppliers_table)
+
+    def build_accounts(self):
+        page, layout = self.page("دریافت و پرداخت")
+        form = QFormLayout()
+        self.account_entity_type = QComboBox()
+        self.account_entity_type.addItem("مشتری | دریافت وجه", "customer")
+        self.account_entity_type.addItem("تأمین‌کننده | پرداخت وجه", "supplier")
+        self.account_entity = QComboBox()
+        self.account_amount = QDoubleSpinBox()
+        configure_money_spin(self.account_amount, 0)
+        self.account_description = QLineEdit()
+        self.account_description.setPlaceholderText("شرح اختیاری؛ مثلاً تسویه بخشی از بدهی")
+        form.addRow("نوع حساب:", self.account_entity_type)
+        form.addRow("طرف حساب:", self.account_entity)
+        form.addRow("مبلغ (ریال):", self.account_amount)
+        form.addRow("شرح:", self.account_description)
+        layout.addLayout(form)
+        save = QPushButton("ثبت دریافت / پرداخت")
+        save.clicked.connect(self.record_account_payment)
+        layout.addWidget(save)
+        self.accounts_balance_label = QLabel()
+        self.accounts_balance_label.setStyleSheet("font-weight:bold; padding:8px;")
+        layout.addWidget(self.accounts_balance_label)
+        self.account_history = QTableWidget(0, 5)
+        self.account_history.setHorizontalHeaderLabels(["تاریخ", "نوع تراکنش", "شرح", "افزایش / کاهش", "مانده پس از تراکنش"])
+        self.prepare_table(self.account_history)
+        layout.addWidget(self.account_history)
+        self.account_entity_type.currentIndexChanged.connect(self.refresh_account_entities)
+        self.account_entity.currentIndexChanged.connect(self.refresh_account_history)
+        self.refresh_account_entities()
 
     def build_purchases(self):
         page, layout = self.page("خرید و ورود موجودی")
@@ -373,7 +417,7 @@ class Omdeyar(QMainWindow):
         d = EntryDialog("افزودن کالا", [
             ("name","نام کالا","text"), ("unit","واحد پایه (مثلاً عدد یا کیلو)","text"),
             ("alt_unit","واحد دوم (مثلاً بسته یا کارتن؛ اختیاری)","text"),
-            ("alt_factor","چند واحد پایه در یک واحد دوم؟","number"),
+            ("alt_factor","ضریب تبدیل به واحد پایه (مثلاً هر ۱۰۰۰ گرم = ۱ کیلو: ۰٫۰۰۱)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","number"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","number"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","number"),
@@ -390,14 +434,94 @@ class Omdeyar(QMainWindow):
                     return
                 self.db.conn.execute(
                     "UPDATE products SET stock=stock+?, unit=?, alt_unit=?, alt_factor=?, buy_price=?, sell_price=?, wholesale_price=? WHERE id=?",
-                    (v["stock"], v["unit"] or "عدد", v["alt_unit"], max(v["alt_factor"], 1), v["buy"], v["sell"], v["wholesale"], existing[0][0])
+                    (v["stock"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], existing[0][0])
                 )
             else:
                 self.db.conn.execute(
                     "INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock) VALUES(?,?,?,?,?,?,?,?)",
-                    (v["name"], v["unit"] or "عدد", v["alt_unit"], max(v["alt_factor"], 1), v["buy"], v["sell"], v["wholesale"], v["stock"])
+                    (v["name"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], v["stock"])
                 )
             self.db.conn.commit(); self.refresh_all()
+
+    def refresh_account_entities(self, *_):
+        entity_type = self.account_entity_type.currentData()
+        self.account_entity.blockSignals(True)
+        self.account_entity.clear()
+        if entity_type == "customer":
+            rows = self.db.rows("SELECT id,name,balance FROM customers ORDER BY name")
+        else:
+            rows = self.db.rows("SELECT id,name,balance FROM suppliers ORDER BY name")
+        for entity_id, name, balance in rows:
+            self.account_entity.addItem(f"{name} | مانده: {money(balance)} ریال", entity_id)
+        self.account_entity.blockSignals(False)
+        self.refresh_account_history()
+
+    def refresh_account_history(self, *_):
+        if not hasattr(self, "account_history"):
+            return
+        entity_type = self.account_entity_type.currentData()
+        entity_id = self.account_entity.currentData()
+        self.account_history.setRowCount(0)
+        if entity_id is None:
+            self.accounts_balance_label.setText("برای مشاهده گردش حساب، طرف حساب را انتخاب کنید.")
+            return
+        table = "customers" if entity_type == "customer" else "suppliers"
+        row = self.db.rows(f"SELECT balance FROM {table} WHERE id=?", (entity_id,))
+        balance = row[0][0] if row else 0
+        self.accounts_balance_label.setText(f"مانده فعلی: {money(balance)} ریال")
+        entries = self.db.rows(
+            "SELECT created_at,transaction_type,description,amount FROM account_transactions WHERE entity_type=? AND entity_id=? ORDER BY id",
+            (entity_type, entity_id)
+        )
+        running = 0.0
+        display = []
+        for created_at, transaction_type, description, amount in entries:
+            if transaction_type in ("increase", "opening"):
+                running += amount
+                movement = f"+ {money(amount)}"
+                label = "افزایش بدهی" if transaction_type == "increase" else "مانده افتتاحیه"
+            else:
+                running -= amount
+                movement = f"- {money(amount)}"
+                label = "دریافت وجه" if entity_type == "customer" else "پرداخت به تأمین‌کننده"
+            display.append([created_at, label, description or "", movement + " ریال", money(running) + " ریال"])
+        self.fill_table(self.account_history, display)
+
+    def record_account_payment(self):
+        entity_type = self.account_entity_type.currentData()
+        entity_id = self.account_entity.currentData()
+        amount = self.account_amount.value()
+        if entity_id is None:
+            QMessageBox.warning(self, "دریافت و پرداخت", "ابتدا طرف حساب را انتخاب کنید.")
+            return
+        if amount <= 0:
+            QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ باید بیشتر از صفر باشد.")
+            return
+        table = "customers" if entity_type == "customer" else "suppliers"
+        try:
+            cur = self.db.conn.cursor()
+            cur.execute("BEGIN")
+            row = cur.execute(f"SELECT balance FROM {table} WHERE id=?", (entity_id,)).fetchone()
+            if not row:
+                raise ValueError("طرف حساب پیدا نشد.")
+            if amount > row[0]:
+                raise ValueError(f"مبلغ از مانده حساب بیشتر است. مانده فعلی: {money(row[0])} ریال")
+            cur.execute(f"UPDATE {table} SET balance=balance-? WHERE id=?", (amount, entity_id))
+            description = self.account_description.text().strip()
+            cur.execute(
+                "INSERT INTO account_transactions(entity_type,entity_id,transaction_type,amount,description,created_at) VALUES(?,?,?,?,?,?)",
+                (entity_type, entity_id, "decrease", amount, description or ("دریافت از مشتری" if entity_type == "customer" else "پرداخت به تأمین‌کننده"), datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+            )
+            self.db.conn.commit()
+        except Exception as e:
+            self.db.conn.rollback()
+            QMessageBox.critical(self, "خطا در ثبت تراکنش", str(e))
+            return
+        self.account_amount.setValue(0)
+        self.account_description.clear()
+        self.refresh_all()
+        self.refresh_account_entities()
+        QMessageBox.information(self, "ثبت شد", "تراکنش حساب با موفقیت ثبت شد.")
 
     def add_customer(self):
         d = EntryDialog("افزودن مشتری", [("name","نام مشتری","text"),("phone","شماره تماس","text")], self)
@@ -530,14 +654,19 @@ class Omdeyar(QMainWindow):
                 average_cost = ((old_cost * old_stock) + (item["base_unit_cost"] * item["base_quantity"])) / new_stock if new_stock else item["base_unit_cost"]
                 cur.execute(
                     "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost,conversion_factor,display_unit) VALUES(?,?,?,?,?,?)",
-                    (purchase_id, item["product_id"], item["base_quantity"], item["base_unit_cost"], item["factor"], item["unit"])
+                    (purchase_id, item["product_id"], item["quantity"], item["unit_cost"], item["factor"], item["unit"])
                 )
                 cur.execute(
                     "UPDATE products SET stock=?,buy_price=? WHERE id=?",
                     (new_stock, average_cost, item["product_id"])
                 )
             if supplier_id is not None and total > paid:
-                cur.execute("UPDATE suppliers SET balance=balance+? WHERE id=?", (total-paid, supplier_id))
+                outstanding = total - paid
+                cur.execute("UPDATE suppliers SET balance=balance+? WHERE id=?", (outstanding, supplier_id))
+                cur.execute(
+                    "INSERT INTO account_transactions(entity_type,entity_id,transaction_type,amount,description,reference_id,created_at) VALUES('supplier',?,'increase',?,?,?,?)",
+                    (supplier_id, outstanding, f"بدهی خرید شماره {purchase_id}", purchase_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                )
             self.db.conn.commit()
         except Exception as e:
             self.db.conn.rollback()
@@ -670,7 +799,12 @@ class Omdeyar(QMainWindow):
                     (item.get("base_quantity", item["quantity"]), item["product_id"])
                 )
             if customer_id is not None and total > paid:
-                cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (total-paid, customer_id))
+                outstanding = total - paid
+                cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (outstanding, customer_id))
+                cur.execute(
+                    "INSERT INTO account_transactions(entity_type,entity_id,transaction_type,amount,description,reference_id,created_at) VALUES('customer',?,'increase',?,?,?,?)",
+                    (customer_id, outstanding, f"بدهی فاکتور فروش شماره {sale_id}", sale_id, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+                )
             self.db.conn.commit()
         except Exception as e:
             self.db.conn.rollback()
@@ -758,6 +892,8 @@ class Omdeyar(QMainWindow):
 
     def refresh_all(self):
         self.refresh_products(); self.refresh_customers(); self.refresh_suppliers(); self.refresh_purchases(); self.refresh_sales()
+        if hasattr(self, "account_entity_type"):
+            self.refresh_account_entities()
         if hasattr(self, "purchase_product"):
             current_product = self.purchase_product.currentData()
             self.purchase_product.blockSignals(True)
