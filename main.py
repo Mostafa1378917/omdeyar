@@ -39,7 +39,16 @@ class Database:
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(customer_id) REFERENCES customers(id));
         CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT,sale_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_price REAL NOT NULL,FOREIGN KEY(sale_id) REFERENCES sales(id),FOREIGN KEY(product_id) REFERENCES products(id));
+        CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
+        # نسخه قبلی مبالغ را به تومان ذخیره می‌کرد؛ یک‌بار به ریال تبدیل می‌کنیم.
+        migrated = self.conn.execute("SELECT value FROM app_meta WHERE key='currency_rial_migration_v1'").fetchone()
+        if not migrated:
+            self.conn.execute("UPDATE products SET buy_price=buy_price*10, sell_price=sell_price*10")
+            self.conn.execute("UPDATE customers SET balance=balance*10")
+            self.conn.execute("UPDATE sales SET total=total*10, paid=paid*10")
+            self.conn.execute("UPDATE sale_items SET unit_price=unit_price*10")
+            self.conn.execute("INSERT INTO app_meta(key,value) VALUES('currency_rial_migration_v1','done')")
         self.conn.commit()
 
     def rows(self, sql, args=()):
@@ -175,7 +184,7 @@ class Omdeyar(QMainWindow):
         self.sale_unit_price.setMaximum(1_000_000_000)
         self.sale_unit_price.setDecimals(0)
         self.sale_unit_price.setGroupSeparatorShown(True)
-        self.sale_total_label = QLabel("۰ تومان")
+        self.sale_total_label = QLabel("۰ ریال")
         self.sale_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
         self.sale_paid = QDoubleSpinBox()
         self.sale_paid.setMaximum(1_000_000_000)
@@ -273,7 +282,7 @@ class Omdeyar(QMainWindow):
     def update_sale_total(self, *_):
         if not hasattr(self, "sale_product") or self.sale_product.currentData() is None:
             self.sale_total = 0
-            self.sale_total_label.setText("۰ تومان")
+            self.sale_total_label.setText("۰ ریال")
             return
         row = self.db.rows("SELECT sell_price FROM products WHERE id=?", (self.sale_product.currentData(),))
         if not row: return
@@ -281,7 +290,7 @@ class Omdeyar(QMainWindow):
         if self.sale_unit_price.value() != price and self.sale_product.currentIndex() >= 0:
             self.sale_unit_price.blockSignals(True); self.sale_unit_price.setValue(price); self.sale_unit_price.blockSignals(False)
         self.sale_total = round(self.sale_quantity.value() * self.sale_unit_price.value())
-        self.sale_total_label.setText(f"{money(self.sale_total)} تومان")
+        self.sale_total_label.setText(f"{money(self.sale_total)} ریال")
 
     def record_sale(self):
         if self.sale_product.count() == 0:
@@ -329,8 +338,8 @@ class Omdeyar(QMainWindow):
         return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
         <h2 style="text-align:center;color:#21864b">عمده‌یار</h2><h3 style="text-align:center">فاکتور فروش شماره {sid}</h3>
         <p>تاریخ: {created}<br>مشتری: {customer}<br>تلفن: {phone}</p>
-        <table width="100%" border="1" cellspacing="0" cellpadding="7"><tr><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد (تومان)</th><th>مبلغ (تومان)</th></tr>{rows}</table>
-        <h3>جمع کل: {money(total)} تومان</h3><p>مبلغ دریافتی: {money(paid)} تومان<br>مانده: {money(total-paid)} تومان</p>
+        <table width="100%" border="1" cellspacing="0" cellpadding="7"><tr><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد (ریال)</th><th>مبلغ (ریال)</th></tr>{rows}</table>
+        <h3>جمع کل: {money(total)} ریال</h3><p>مبلغ دریافتی: {money(paid)} ریال<br>مانده: {money(total-paid)} ریال</p>
         <p style="text-align:center">با تشکر از خرید شما</p></body></html>"""
 
     def show_invoice(self, sale_id, print_now=False):
@@ -398,7 +407,7 @@ class Omdeyar(QMainWindow):
         customers = self.db.rows("SELECT COUNT(*) FROM customers")[0][0]
         today = datetime.now().strftime("%Y-%m-%d")
         daily = self.db.rows("SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at LIKE ?",(today+"%",))[0][0]
-        self.summary.setText(f"تعداد کالاها: {products}\nتعداد مشتریان: {customers}\nفروش امروز: {money(daily)} تومان")
+        self.summary.setText(f"تعداد کالاها: {products}\nتعداد مشتریان: {customers}\nفروش امروز: {money(daily)} ریال")
         self.storage_hint.setText(f"ذخیره‌سازی محلی فعال است  •  {DB_PATH}")
 
     def save_backup_settings(self):
