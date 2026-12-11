@@ -43,15 +43,27 @@ class Database:
 
     def setup(self):
         self.conn.executescript("""
-        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0,wholesale_price REAL NOT NULL DEFAULT 0,alt_unit TEXT NOT NULL DEFAULT '',alt_factor REAL NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY AUTOINCREMENT,supplier_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(supplier_id) REFERENCES suppliers(id));
-        CREATE TABLE IF NOT EXISTS purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT,purchase_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_cost REAL NOT NULL,FOREIGN KEY(purchase_id) REFERENCES purchases(id),FOREIGN KEY(product_id) REFERENCES products(id));
+        CREATE TABLE IF NOT EXISTS purchase_items(id INTEGER PRIMARY KEY AUTOINCREMENT,purchase_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_cost REAL NOT NULL,conversion_factor REAL NOT NULL DEFAULT 1,display_unit TEXT NOT NULL DEFAULT '',FOREIGN KEY(purchase_id) REFERENCES purchases(id),FOREIGN KEY(product_id) REFERENCES products(id));
         CREATE TABLE IF NOT EXISTS sales(id INTEGER PRIMARY KEY AUTOINCREMENT,customer_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(customer_id) REFERENCES customers(id));
-        CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT,sale_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_price REAL NOT NULL,FOREIGN KEY(sale_id) REFERENCES sales(id),FOREIGN KEY(product_id) REFERENCES products(id));
+        CREATE TABLE IF NOT EXISTS sale_items(id INTEGER PRIMARY KEY AUTOINCREMENT,sale_id INTEGER NOT NULL,product_id INTEGER NOT NULL,quantity REAL NOT NULL,unit_price REAL NOT NULL,conversion_factor REAL NOT NULL DEFAULT 1,display_unit TEXT NOT NULL DEFAULT '',price_level TEXT NOT NULL DEFAULT 'retail',FOREIGN KEY(sale_id) REFERENCES sales(id),FOREIGN KEY(product_id) REFERENCES products(id));
         CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
         """)
+        # افزودن ستون‌ها به دیتابیس‌های نصب‌شده قبلی بدون حذف اطلاعات
+        migrations = {
+            "products": [("wholesale_price", "REAL NOT NULL DEFAULT 0"), ("alt_unit", "TEXT NOT NULL DEFAULT ''"), ("alt_factor", "REAL NOT NULL DEFAULT 1")],
+            "purchase_items": [("conversion_factor", "REAL NOT NULL DEFAULT 1"), ("display_unit", "TEXT NOT NULL DEFAULT ''")],
+            "sale_items": [("conversion_factor", "REAL NOT NULL DEFAULT 1"), ("display_unit", "TEXT NOT NULL DEFAULT ''"), ("price_level", "TEXT NOT NULL DEFAULT 'retail'")]
+        }
+        for table, columns in migrations.items():
+            existing = {row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+            for column, definition in columns:
+                if column not in existing:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        self.conn.execute("UPDATE products SET wholesale_price=sell_price WHERE wholesale_price=0")
         # نسخه قبلی مبالغ را به تومان ذخیره می‌کرد؛ یک‌بار به ریال تبدیل می‌کنیم.
         migrated = self.conn.execute("SELECT value FROM app_meta WHERE key='currency_rial_migration_v1'").fetchone()
         if not migrated:
@@ -202,6 +214,7 @@ class Omdeyar(QMainWindow):
         self.purchase_quantity.setRange(0.001, 1_000_000)
         self.purchase_quantity.setDecimals(3)
         self.purchase_quantity.setValue(1)
+        self.purchase_unit_combo = QComboBox()
         self.purchase_unit_cost = QDoubleSpinBox()
         configure_money_spin(self.purchase_unit_cost, 0)
         self.purchase_total_label = QLabel("۰ ریال")
@@ -210,8 +223,9 @@ class Omdeyar(QMainWindow):
         configure_money_spin(self.purchase_paid, 0)
         form.addRow("تأمین‌کننده (اختیاری برای خرید نقدی):", self.purchase_supplier)
         form.addRow("انتخاب کالا:", self.purchase_product)
+        form.addRow("واحد خرید:", self.purchase_unit_combo)
         form.addRow("تعداد ورودی:", self.purchase_quantity)
-        form.addRow("قیمت خرید هر واحد (ریال):", self.purchase_unit_cost)
+        form.addRow("قیمت خرید هر واحد انتخابی (ریال):", self.purchase_unit_cost)
         layout.addLayout(form)
 
         bar = QHBoxLayout()
@@ -229,6 +243,7 @@ class Omdeyar(QMainWindow):
         form.addRow("جمع کل خرید:", self.purchase_total_label)
         form.addRow("مبلغ پرداخت‌شده (ریال):", self.purchase_paid)
         self.purchase_product.currentIndexChanged.connect(self.on_purchase_product_changed)
+        self.purchase_unit_combo.currentIndexChanged.connect(self.on_purchase_unit_changed)
         self.purchase_quantity.valueChanged.connect(self.update_purchase_total)
         self.purchase_unit_cost.valueChanged.connect(self.update_purchase_total)
         self.purchase_supplier.currentIndexChanged.connect(self.update_purchase_total)
@@ -247,6 +262,10 @@ class Omdeyar(QMainWindow):
         form = QFormLayout()
         self.sale_cart = []
         self.sale_product = QComboBox()
+        self.sale_price_level = QComboBox()
+        self.sale_price_level.addItem("قیمت خرده", "retail")
+        self.sale_price_level.addItem("قیمت عمده", "wholesale")
+        self.sale_unit_combo = QComboBox()
         self.sale_customer = QComboBox()
         self.sale_quantity = QDoubleSpinBox()
         self.sale_quantity.setMaximum(1_000_000)
@@ -260,9 +279,11 @@ class Omdeyar(QMainWindow):
         self.sale_paid = QDoubleSpinBox()
         configure_money_spin(self.sale_paid, 0)
         form.addRow("انتخاب کالا:", self.sale_product)
+        form.addRow("نوع قیمت:", self.sale_price_level)
+        form.addRow("واحد فروش:", self.sale_unit_combo)
         form.addRow("مشتری (برای فروش نسیه انتخاب شود):", self.sale_customer)
         form.addRow("تعداد:", self.sale_quantity)
-        form.addRow("قیمت واحد (ریال):", self.sale_unit_price)
+        form.addRow("قیمت واحد انتخابی (ریال):", self.sale_unit_price)
         layout.addLayout(form)
 
         cart_bar = QHBoxLayout()
@@ -281,6 +302,8 @@ class Omdeyar(QMainWindow):
         form.addRow("مبلغ دریافت‌شده (ریال):", self.sale_paid)
         self.sale_total = 0
         self.sale_product.currentIndexChanged.connect(self.on_sale_product_changed)
+        self.sale_unit_combo.currentIndexChanged.connect(self.on_sale_unit_changed)
+        self.sale_price_level.currentIndexChanged.connect(self.on_sale_price_level_changed)
         self.sale_quantity.valueChanged.connect(self.update_sale_total)
         self.sale_unit_price.valueChanged.connect(self.update_sale_total)
         self.sale_customer.currentIndexChanged.connect(self.update_sale_total)
@@ -347,7 +370,15 @@ class Omdeyar(QMainWindow):
         table.verticalHeader().setVisible(False)
 
     def add_product(self):
-        d = EntryDialog("افزودن کالا", [("name","نام کالا","text"),("unit","واحد (عدد، کیلو...)","text"),("buy","قیمت خرید","number"),("sell","قیمت فروش","number"),("stock","موجودی اولیه","number")], self)
+        d = EntryDialog("افزودن کالا", [
+            ("name","نام کالا","text"), ("unit","واحد پایه (مثلاً عدد یا کیلو)","text"),
+            ("alt_unit","واحد دوم (مثلاً بسته یا کارتن؛ اختیاری)","text"),
+            ("alt_factor","چند واحد پایه در یک واحد دوم؟","number"),
+            ("buy","قیمت خرید هر واحد پایه (ریال)","number"),
+            ("sell","قیمت خرده هر واحد پایه (ریال)","number"),
+            ("wholesale","قیمت عمده هر واحد پایه (ریال)","number"),
+            ("stock","موجودی اولیه بر اساس واحد پایه","number")
+        ], self)
         if d.exec() == QDialog.Accepted:
             v = d.data()
             if not v["name"]:
@@ -357,9 +388,15 @@ class Omdeyar(QMainWindow):
                 answer = QMessageBox.question(self, "افزایش موجودی", "این کالا قبلاً ثبت شده است. موجودی فعلی " + str(existing[0][1]) + " است. تعداد جدید به موجودی قبلی اضافه شود؟")
                 if answer != QMessageBox.Yes:
                     return
-                self.db.conn.execute("UPDATE products SET stock=stock+?, unit=?, buy_price=?, sell_price=? WHERE id=?", (v["stock"],v["unit"] or "عدد",v["buy"],v["sell"],existing[0][0]))
+                self.db.conn.execute(
+                    "UPDATE products SET stock=stock+?, unit=?, alt_unit=?, alt_factor=?, buy_price=?, sell_price=?, wholesale_price=? WHERE id=?",
+                    (v["stock"], v["unit"] or "عدد", v["alt_unit"], max(v["alt_factor"], 1), v["buy"], v["sell"], v["wholesale"], existing[0][0])
+                )
             else:
-                self.db.conn.execute("INSERT INTO products(name,unit,buy_price,sell_price,stock) VALUES(?,?,?,?,?)", (v["name"],v["unit"] or "عدد",v["buy"],v["sell"],v["stock"]))
+                self.db.conn.execute(
+                    "INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock) VALUES(?,?,?,?,?,?,?,?)",
+                    (v["name"], v["unit"] or "عدد", v["alt_unit"], max(v["alt_factor"], 1), v["buy"], v["sell"], v["wholesale"], v["stock"])
+                )
             self.db.conn.commit(); self.refresh_all()
 
     def add_customer(self):
@@ -380,14 +417,32 @@ class Omdeyar(QMainWindow):
             self.db.conn.execute("INSERT INTO suppliers(name,phone) VALUES(?,?)", (v["name"],v["phone"]))
             self.db.conn.commit(); self.refresh_all()
 
+    def load_product_units(self, combo, product_id):
+        combo.blockSignals(True)
+        combo.clear()
+        if product_id is not None:
+            row = self.db.rows("SELECT unit,alt_unit,alt_factor FROM products WHERE id=?", (product_id,))
+            if row:
+                base_unit, alt_unit, alt_factor = row[0]
+                combo.addItem(base_unit, 1.0)
+                if alt_unit and alt_factor and alt_factor > 0:
+                    combo.addItem(f"{alt_unit} (معادل {alt_factor:g} {base_unit})", float(alt_factor))
+        combo.blockSignals(False)
+
     def on_purchase_product_changed(self, *_):
+        product_id = self.purchase_product.currentData()
+        self.load_product_units(self.purchase_unit_combo, product_id)
+        self.on_purchase_unit_changed()
+
+    def on_purchase_unit_changed(self, *_):
         product_id = self.purchase_product.currentData()
         if product_id is None:
             self.purchase_unit_cost.setValue(0)
             return
         row = self.db.rows("SELECT buy_price FROM products WHERE id=?", (product_id,))
+        factor = float(self.purchase_unit_combo.currentData() or 1)
         if row:
-            self.purchase_unit_cost.setValue(row[0][0])
+            self.purchase_unit_cost.setValue(row[0][0] * factor)
 
     def update_purchase_total(self, *_):
         total = round(sum(item["quantity"] * item["unit_cost"] for item in self.purchase_cart))
@@ -403,14 +458,18 @@ class Omdeyar(QMainWindow):
         row = self.db.rows("SELECT name,unit FROM products WHERE id=?", (product_id,))
         if not row:
             return
-        name, unit = row[0]
+        name, base_unit = row[0]
         quantity, unit_cost = self.purchase_quantity.value(), self.purchase_unit_cost.value()
+        factor = float(self.purchase_unit_combo.currentData() or 1)
+        display_unit = self.purchase_unit_combo.currentText().split(" (معادل")[0] or base_unit
         if quantity <= 0 or unit_cost <= 0:
             QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت خرید باید بیشتر از صفر باشند.")
             return
         self.purchase_cart.append({
-            "product_id": product_id, "name": name, "unit": unit,
-            "quantity": quantity, "unit_cost": unit_cost
+            "product_id": product_id, "name": name, "unit": display_unit,
+            "quantity": quantity, "unit_cost": unit_cost,
+            "base_quantity": quantity * factor, "factor": factor,
+            "base_unit_cost": unit_cost / factor
         })
         self.refresh_purchase_cart()
         self.purchase_quantity.setValue(1)
@@ -466,12 +525,12 @@ class Omdeyar(QMainWindow):
                 if not old:
                     raise ValueError(f'کالای «{item["name"]}» دیگر در فهرست وجود ندارد.')
                 old_cost, old_stock = old
-                new_stock = old_stock + item["quantity"]
-                # میانگین موزون بهای موجودی برای ثبت بهای خرید جاری کالا
-                average_cost = ((old_cost * old_stock) + (item["unit_cost"] * item["quantity"])) / new_stock if new_stock else item["unit_cost"]
+                new_stock = old_stock + item["base_quantity"]
+                # میانگین موزون بهای موجودی بر اساس واحد پایه
+                average_cost = ((old_cost * old_stock) + (item["base_unit_cost"] * item["base_quantity"])) / new_stock if new_stock else item["base_unit_cost"]
                 cur.execute(
-                    "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost) VALUES(?,?,?,?)",
-                    (purchase_id, item["product_id"], item["quantity"], item["unit_cost"])
+                    "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost,conversion_factor,display_unit) VALUES(?,?,?,?,?,?)",
+                    (purchase_id, item["product_id"], item["base_quantity"], item["base_unit_cost"], item["factor"], item["unit"])
                 )
                 cur.execute(
                     "UPDATE products SET stock=?,buy_price=? WHERE id=?",
@@ -492,12 +551,26 @@ class Omdeyar(QMainWindow):
 
     def on_sale_product_changed(self, *_):
         product_id = self.sale_product.currentData()
+        self.load_product_units(self.sale_unit_combo, product_id)
+        self.set_sale_default_price()
+
+    def on_sale_unit_changed(self, *_):
+        self.set_sale_default_price()
+
+    def on_sale_price_level_changed(self, *_):
+        self.set_sale_default_price()
+
+    def set_sale_default_price(self):
+        product_id = self.sale_product.currentData()
         if product_id is None:
             self.sale_unit_price.setValue(0)
             return
-        row = self.db.rows("SELECT sell_price FROM products WHERE id=?", (product_id,))
+        row = self.db.rows("SELECT sell_price,wholesale_price FROM products WHERE id=?", (product_id,))
         if row:
-            self.sale_unit_price.setValue(row[0][0])
+            level = self.sale_price_level.currentData() or "retail"
+            base_price = row[0][1] if level == "wholesale" else row[0][0]
+            factor = float(self.sale_unit_combo.currentData() or 1)
+            self.sale_unit_price.setValue(base_price * factor)
 
     def update_sale_total(self, *_):
         cart_total = sum(item["quantity"] * item["unit_price"] for item in self.sale_cart)
@@ -514,19 +587,24 @@ class Omdeyar(QMainWindow):
         product = self.db.rows("SELECT name,unit,stock FROM products WHERE id=?", (product_id,))
         if not product:
             return
-        name, unit, stock = product[0]
+        name, base_unit, stock = product[0]
         quantity = self.sale_quantity.value()
         unit_price = self.sale_unit_price.value()
-        already_added = sum(x["quantity"] for x in self.sale_cart if x["product_id"] == product_id)
+        factor = float(self.sale_unit_combo.currentData() or 1)
+        display_unit = self.sale_unit_combo.currentText().split(" (معادل")[0] or base_unit
+        base_quantity = quantity * factor
+        already_added = sum(x.get("base_quantity", x["quantity"]) for x in self.sale_cart if x["product_id"] == product_id)
         if quantity <= 0 or unit_price <= 0:
             QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت واحد باید بیشتر از صفر باشند.")
             return
-        if already_added + quantity > stock:
-            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی: {stock:g}، در سبد: {already_added:g}")
+        if already_added + base_quantity > stock:
+            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی فعلی: {stock:g} {base_unit}، در سبد: {already_added:g} {base_unit}")
             return
         self.sale_cart.append({
-            "product_id": product_id, "name": name, "unit": unit,
-            "quantity": quantity, "unit_price": unit_price
+            "product_id": product_id, "name": name, "unit": display_unit,
+            "quantity": quantity, "unit_price": unit_price,
+            "base_quantity": base_quantity, "factor": factor,
+            "price_level": self.sale_price_level.currentData() or "retail"
         })
         self.refresh_sale_cart()
         self.sale_quantity.setValue(1)
@@ -575,7 +653,7 @@ class Omdeyar(QMainWindow):
             # موجودی دوباره داخل تراکنش بررسی می‌شود تا ثبت فاکتور ناسازگار نشود.
             for item in self.sale_cart:
                 row = cur.execute("SELECT stock FROM products WHERE id=?", (item["product_id"],)).fetchone()
-                if not row or item["quantity"] > row[0]:
+                if not row or item.get("base_quantity", item["quantity"]) > row[0]:
                     raise ValueError(f'موجودی کالای «{item["name"]}» کافی نیست.')
             cur.execute(
                 "INSERT INTO sales(customer_id,total,paid,created_at) VALUES(?,?,?,?)",
@@ -584,12 +662,12 @@ class Omdeyar(QMainWindow):
             sale_id = cur.lastrowid
             for item in self.sale_cart:
                 cur.execute(
-                    "INSERT INTO sale_items(sale_id,product_id,quantity,unit_price) VALUES(?,?,?,?)",
-                    (sale_id, item["product_id"], item["quantity"], item["unit_price"])
+                    "INSERT INTO sale_items(sale_id,product_id,quantity,unit_price,conversion_factor,display_unit,price_level) VALUES(?,?,?,?,?,?,?)",
+                    (sale_id, item["product_id"], item["quantity"], item["unit_price"], item.get("factor", 1), item["unit"], item.get("price_level", "retail"))
                 )
                 cur.execute(
                     "UPDATE products SET stock=stock-? WHERE id=?",
-                    (item["quantity"], item["product_id"])
+                    (item.get("base_quantity", item["quantity"]), item["product_id"])
                 )
             if customer_id is not None and total > paid:
                 cur.execute("UPDATE customers SET balance=balance+? WHERE id=?", (total-paid, customer_id))
@@ -610,7 +688,9 @@ class Omdeyar(QMainWindow):
                                FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?""", (sale_id,))
         if not sale: return ""
         sid, customer, phone, total, paid, created = sale[0]
-        items = self.db.rows("""SELECT p.name,p.unit,si.quantity,si.unit_price,si.quantity*si.unit_price
+        items = self.db.rows("""SELECT p.name,
+                                       CASE WHEN si.display_unit<>'' THEN si.display_unit ELSE p.unit END,
+                                       si.quantity,si.unit_price,si.quantity*si.unit_price
                                 FROM sale_items si JOIN products p ON p.id=si.product_id WHERE si.sale_id=?""", (sale_id,))
         rows = "".join(f"<tr><td>{n}</td><td>{q:g} {u}</td><td>{money(p)}</td><td>{money(t)}</td></tr>" for n,u,q,p,t in items)
         return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
@@ -649,8 +729,8 @@ class Omdeyar(QMainWindow):
         if item: self.show_invoice(int(item.text()), print_now=False)
 
     def refresh_products(self):
-        rows = self.db.rows("SELECT id,name,unit,buy_price,sell_price,stock FROM products ORDER BY id DESC")
-        self.fill_table(self.products_table, [[r[0],r[1],r[2],money(r[3])+" ریال",money(r[4])+" ریال",f"{r[5]:g}"] for r in rows])
+        rows = self.db.rows("SELECT id,name,unit,buy_price,sell_price,stock,wholesale_price FROM products ORDER BY id DESC")
+        self.fill_table(self.products_table, [[r[0],r[1],r[2],money(r[3])+" ریال",money(r[4])+" / "+money(r[6])+" ریال",f"{r[5]:g} {r[2]}"] for r in rows])
 
     def refresh_customers(self):
         rows = self.db.rows("SELECT id,name,phone,balance FROM customers ORDER BY id DESC")
@@ -690,7 +770,9 @@ class Omdeyar(QMainWindow):
             self.purchase_product.blockSignals(False)
             if self.purchase_product.count():
                 selected = self.purchase_product.currentData()
-                self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0])
+                self.load_product_units(self.purchase_unit_combo, selected)
+                factor = float(self.purchase_unit_combo.currentData() or 1)
+                self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0] * factor)
             current_supplier = self.purchase_supplier.currentData()
             self.purchase_supplier.blockSignals(True)
             self.purchase_supplier.clear()
@@ -709,7 +791,9 @@ class Omdeyar(QMainWindow):
             idx = self.sale_product.findData(current)
             if idx >= 0: self.sale_product.setCurrentIndex(idx)
             self.sale_product.blockSignals(False)
-            if self.sale_product.count(): self.sale_unit_price.setValue(self.sale_product.currentData() and self.db.rows("SELECT sell_price FROM products WHERE id=?", (self.sale_product.currentData(),))[0][0] or 0)
+            if self.sale_product.count():
+                self.load_product_units(self.sale_unit_combo, self.sale_product.currentData())
+                self.set_sale_default_price()
             selected_customer = self.sale_customer.currentData()
             self.sale_customer.blockSignals(True)
             self.sale_customer.clear(); self.sale_customer.addItem("فروش نقدی",None)
