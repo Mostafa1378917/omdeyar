@@ -27,6 +27,14 @@ def money(value):
     return f"{float(value):,.0f}"
 
 
+def configure_money_spin(widget, decimals=0):
+    widget.setRange(0, 1_000_000_000)
+    widget.setDecimals(decimals)
+    widget.setGroupSeparatorShown(True)
+    widget.setSpecialValueText("")
+    widget.setValue(0)
+
+
 class Database:
     def __init__(self):
         self.conn = sqlite3.connect(DB_PATH)
@@ -66,9 +74,7 @@ class EntryDialog(QDialog):
         for key, label, kind in fields:
             if kind == "number":
                 widget = QDoubleSpinBox()
-                widget.setMaximum(1_000_000_000)
-                widget.setDecimals(2)
-                widget.setGroupSeparatorShown(True)
+                configure_money_spin(widget, 2)
             else:
                 widget = QLineEdit()
             self.values[key] = widget
@@ -181,15 +187,11 @@ class Omdeyar(QMainWindow):
         self.sale_quantity.setValue(1)
         self.sale_quantity.setDecimals(2)
         self.sale_unit_price = QDoubleSpinBox()
-        self.sale_unit_price.setMaximum(1_000_000_000)
-        self.sale_unit_price.setDecimals(0)
-        self.sale_unit_price.setGroupSeparatorShown(True)
+        configure_money_spin(self.sale_unit_price, 0)
         self.sale_total_label = QLabel("۰ ریال")
         self.sale_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
         self.sale_paid = QDoubleSpinBox()
-        self.sale_paid.setMaximum(1_000_000_000)
-        self.sale_paid.setGroupSeparatorShown(True)
-        self.sale_paid.setDecimals(0)
+        configure_money_spin(self.sale_paid, 0)
         form.addRow("کالا:", self.sale_product)
         form.addRow("مشتری (برای فروش نسیه انتخاب شود):", self.sale_customer)
         form.addRow("تعداد:", self.sale_quantity)
@@ -221,6 +223,8 @@ class Omdeyar(QMainWindow):
         page, layout = self.page("تنظیمات و پشتیبان‌گیری")
         group = QGroupBox("ارسال خودکار نسخه پشتیبان به ایمیل")
         form = QFormLayout(group)
+        self.store_name = QLineEdit(self.settings.value("store/name", "نام فروشگاه"))
+        form.addRow("نام فروشگاه روی فاکتور:", self.store_name)
         self.backup_enabled = QCheckBox("فعال‌سازی پشتیبان‌گیری ایمیلی")
         self.backup_host = QLineEdit(self.settings.value("mail/host", "smtp.gmail.com"))
         self.backup_port = QSpinBox(); self.backup_port.setRange(1, 65535); self.backup_port.setValue(int(self.settings.value("mail/port", 465)))
@@ -267,7 +271,14 @@ class Omdeyar(QMainWindow):
             v = d.data()
             if not v["name"]:
                 QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
-            self.db.conn.execute("INSERT INTO products(name,unit,buy_price,sell_price,stock) VALUES(?,?,?,?,?)", (v["name"],v["unit"] or "عدد",v["buy"],v["sell"],v["stock"]))
+            existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
+            if existing:
+                answer = QMessageBox.question(self, "افزایش موجودی", "این کالا قبلاً ثبت شده است. موجودی فعلی " + str(existing[0][1]) + " است. تعداد جدید به موجودی قبلی اضافه شود؟")
+                if answer != QMessageBox.Yes:
+                    return
+                self.db.conn.execute("UPDATE products SET stock=stock+?, unit=?, buy_price=?, sell_price=? WHERE id=?", (v["stock"],v["unit"] or "عدد",v["buy"],v["sell"],existing[0][0]))
+            else:
+                self.db.conn.execute("INSERT INTO products(name,unit,buy_price,sell_price,stock) VALUES(?,?,?,?,?)", (v["name"],v["unit"] or "عدد",v["buy"],v["sell"],v["stock"]))
             self.db.conn.commit(); self.refresh_all()
 
     def add_customer(self):
@@ -336,7 +347,7 @@ class Omdeyar(QMainWindow):
                                 FROM sale_items si JOIN products p ON p.id=si.product_id WHERE si.sale_id=?""", (sale_id,))
         rows = "".join(f"<tr><td>{n}</td><td>{q:g} {u}</td><td>{money(p)}</td><td>{money(t)}</td></tr>" for n,u,q,p,t in items)
         return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
-        <h2 style="text-align:center;color:#21864b">عمده‌یار</h2><h3 style="text-align:center">فاکتور فروش شماره {sid}</h3>
+        <h2 style="text-align:center;color:#21864b">{self.settings.value("store/name", "فروشگاه")}</h2><h3 style="text-align:center">فاکتور فروش شماره {sid}</h3>
         <p>تاریخ: {created}<br>مشتری: {customer}<br>تلفن: {phone}</p>
         <table width="100%" border="1" cellspacing="0" cellpadding="7"><tr><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد (ریال)</th><th>مبلغ (ریال)</th></tr>{rows}</table>
         <h3>جمع کل: {money(total)} ریال</h3><p>مبلغ دریافتی: {money(paid)} ریال<br>مانده: {money(total-paid)} ریال</p>
@@ -372,16 +383,16 @@ class Omdeyar(QMainWindow):
 
     def refresh_products(self):
         rows = self.db.rows("SELECT id,name,unit,buy_price,sell_price,stock FROM products ORDER BY id DESC")
-        self.fill_table(self.products_table, [[r[0],r[1],r[2],money(r[3]),money(r[4]),f"{r[5]:g}"] for r in rows])
+        self.fill_table(self.products_table, [[r[0],r[1],r[2],money(r[3])+" ریال",money(r[4])+" ریال",f"{r[5]:g}"] for r in rows])
 
     def refresh_customers(self):
         rows = self.db.rows("SELECT id,name,phone,balance FROM customers ORDER BY id DESC")
-        self.fill_table(self.customers_table, [[r[0],r[1],r[2],money(r[3])] for r in rows])
+        self.fill_table(self.customers_table, [[r[0],r[1],r[2],money(r[3])+" ریال"] for r in rows])
 
     def refresh_sales(self):
         rows = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),s.total,s.paid,s.total-s.paid,s.created_at
                                FROM sales s LEFT JOIN customers c ON c.id=s.customer_id ORDER BY s.id DESC""")
-        self.fill_table(self.sales_table, [[r[0],r[1],money(r[2]),money(r[3]),money(r[4]),r[5]] for r in rows])
+        self.fill_table(self.sales_table, [[r[0],r[1],money(r[2])+" ریال",money(r[3])+" ریال",money(r[4])+" ریال",r[5]] for r in rows])
 
     def fill_table(self, table, rows):
         table.setRowCount(len(rows))
@@ -395,7 +406,7 @@ class Omdeyar(QMainWindow):
             current = self.sale_product.currentData()
             self.sale_product.blockSignals(True); self.sale_product.clear()
             for pid,name,price,stock in self.db.rows("SELECT id,name,sell_price,stock FROM products ORDER BY name"):
-                self.sale_product.addItem(f"{name} | {money(price)} | موجودی: {stock:g}",pid)
+                self.sale_product.addItem(f"{name} | {money(price)} ریال | موجودی: {stock:g}",pid)
             idx = self.sale_product.findData(current)
             if idx >= 0: self.sale_product.setCurrentIndex(idx)
             self.sale_product.blockSignals(False)
@@ -411,6 +422,7 @@ class Omdeyar(QMainWindow):
         self.storage_hint.setText(f"ذخیره‌سازی محلی فعال است  •  {DB_PATH}")
 
     def save_backup_settings(self):
+        self.settings.setValue("store/name", self.store_name.text().strip() or "فروشگاه")
         self.settings.setValue("mail/enabled", "true" if self.backup_enabled.isChecked() else "false")
         self.settings.setValue("mail/host", self.backup_host.text().strip())
         self.settings.setValue("mail/port", self.backup_port.value())
@@ -460,6 +472,7 @@ class Omdeyar(QMainWindow):
             except OSError: pass
 
     def save_backup_settings_silent(self):
+        self.settings.setValue("store/name",self.store_name.text().strip() or "فروشگاه")
         self.settings.setValue("mail/host",self.backup_host.text().strip())
         self.settings.setValue("mail/port",self.backup_port.value())
         self.settings.setValue("mail/sender",self.backup_sender.text().strip())
