@@ -104,8 +104,10 @@ class EntryDialog(QDialog):
             if kind == "number":
                 widget = QDoubleSpinBox()
                 configure_money_spin(widget, 4)
-            elif kind == "unit":
+            elif kind in ("unit", "unit_optional"):
                 widget = QComboBox()
+                if kind == "unit_optional":
+                    widget.addItem("")
                 widget.addItems(["عدد", "کیلوگرم", "گرم", "تن", "لیتر", "میلی‌لیتر", "متر", "بسته", "کارتن", "جفت"])
                 widget.setEditable(True)
             else:
@@ -426,7 +428,7 @@ class Omdeyar(QMainWindow):
     def add_product(self):
         d = EntryDialog("افزودن کالا", [
             ("name","نام کالا","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
-            ("alt_unit","واحد دوم (گرم، بسته یا کارتن؛ اختیاری)","unit"),
+            ("alt_unit","واحد دوم (گرم، بسته یا کارتن؛ اختیاری)","unit_optional"),
             ("alt_factor","ضریب تبدیل به واحد پایه (مثلاً هر ۱۰۰۰ گرم = ۱ کیلو: ۰٫۰۰۱)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","number"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","number"),
