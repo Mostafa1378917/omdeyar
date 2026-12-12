@@ -708,8 +708,11 @@ class Omdeyar(QMainWindow):
             duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND name<>? COLLATE NOCASE", (v["barcode"], v["name"]))
             if duplicate:
                 QMessageBox.warning(self, "بارکد تکراری", f"این بارکد قبلاً برای کالای «{duplicate[0][1]}» ثبت شده است."); return None
-        existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
+        existing = self.db.rows("SELECT id,stock,unit FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
         if existing:
+            if (existing[0][2] or "").strip() != (v["unit"] or "عدد").strip():
+                QMessageBox.warning(self, "واحد پایه متفاوت", "این نام قبلاً با واحد پایه دیگری ثبت شده است. برای جلوگیری از خراب‌شدن موجودی، کالا را با نام دقیق‌تر ثبت کنید.")
+                return None
             answer = QMessageBox.question(self, "کالای تکراری", "این کالا قبلاً ثبت شده است. موجودی جدید به موجودی قبلی اضافه شود؟")
             if answer != QMessageBox.Yes: return None
             self.db.conn.execute("UPDATE products SET stock=stock+?,unit=?,buy_price=?,sell_price=?,wholesale_price=?,barcode=?,is_active=1,product_type=?,pack_unit=?,units_per_pack=?,packs_per_carton=? WHERE id=?",
@@ -749,6 +752,14 @@ class Omdeyar(QMainWindow):
         if (not v["name"] or v["units_per_pack"] < 0 or v["packs_per_carton"] < 0
                 or (v["packs_per_carton"] > 0 and v["units_per_pack"] <= 0)):
             QMessageBox.warning(self, "اطلاعات نامعتبر", "نام کالا و اطلاعات بسته‌بندی را بررسی کنید."); return
+        if (v["unit"].strip() != (old[2] or "").strip():
+            history_count = self.db.rows(
+                "SELECT (SELECT COUNT(*) FROM purchase_items WHERE product_id=?) + (SELECT COUNT(*) FROM sale_items WHERE product_id=?)",
+                (product_id, product_id)
+            )[0][0]
+            if float(old[8] or 0) != 0 or history_count:
+                QMessageBox.warning(self, "تغییر واحد پایه", "واحد پایه این کالا پس از ثبت موجودی یا سابقه خرید و فروش قابل تغییر نیست. برای واحد جدید، کالای جداگانه بسازید.")
+                return
         duplicate_name = self.db.rows("SELECT id FROM products WHERE name=? COLLATE NOCASE AND id<>?", (v["name"], product_id))
         if duplicate_name:
             QMessageBox.warning(self, "نام تکراری", "کالای دیگری با این نام وجود دارد."); return
