@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - "main.py"
+      - "calculations.py"
+      - "tests/**"
       - "requirements.txt"
       - ".github/workflows/build-windows.yml"
 
@@ -24,6 +26,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller pillow
+      - name: Run calculation tests
+        run: python -m unittest discover -s tests -v
       - name: Create application icon
         run: |
           python -c "from PIL import Image, ImageDraw; im=Image.new('RGBA',(256,256),'#21864b'); d=ImageDraw.Draw(im); d.rounded_rectangle((22,22,234,234),radius=40,fill='white'); d.rounded_rectangle((42,42,214,214),radius=28,fill='#e8f5eb'); d.text((62,78),'123',fill='#21864b',stroke_width=1); d.text((52,145),'+ - x',fill='#21864b',stroke_width=1); im.save('omdeyar.ico',sizes=[(256,256),(128,128),(64,64),(32,32),(16,16)])"
