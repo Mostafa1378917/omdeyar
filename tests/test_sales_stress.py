@@ -95,11 +95,13 @@ class SalesStressTests(unittest.TestCase):
 
             invoice_total = total_amount(cart, "quantity", "unit_price")
             paid = invoice_total if invoice_no % 3 == 0 else invoice_total // 2
+
+            # Invoice header, stock deductions, line items and customer balance are atomic.
+            db.execute("BEGIN")
             cursor = db.execute("INSERT INTO sales(total, paid) VALUES (?, ?)", (invoice_total, paid))
             sale_id = cursor.lastrowid
 
             # Re-check available stock inside the same transaction before applying deductions.
-            db.execute("BEGIN")
             for item in cart:
                 current_stock = Decimal(db.execute(
                     "SELECT stock FROM products WHERE id=?",
