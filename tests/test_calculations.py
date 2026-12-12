@@ -24,7 +24,7 @@ class CalculationTests(unittest.TestCase):
         self.assertEqual(stock, Decimal("842"))
 
     def test_weighted_unit_conversions(self):
-        self.assertEqual(convert_quantity(500, "0.001"), Decimal("500.000"))
+        self.assertEqual(convert_quantity(500, "0.001"), Decimal("0.500"))
         self.assertEqual(convert_quantity(2, 1000), Decimal("2000"))
         self.assertEqual(unit_price_for_conversion(200000, "0.001"), 200)
 
