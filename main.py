@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from datetime import datetime, timedelta
 from email.message import EmailMessage
+from decimal import Decimal, ROUND_HALF_UP
 
 from PySide6.QtCore import Qt, QTimer, QSettings, QLocale
 from PySide6.QtGui import QIcon
@@ -23,8 +24,16 @@ DB_PATH = APP_DIR / "omdeyar.db"
 SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
 
 
+def rial(value):
+    return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def total_amount(items, quantity_key, price_key):
+    return rial(sum((Decimal(str(item[quantity_key])) * Decimal(str(item[price_key])) for item in items), Decimal("0")))
+
+
 def money(value):
-    return f"{float(value):,.0f}"
+    return f"{rial(value):,}"
 
 
 def configure_money_spin(widget, decimals=0):
@@ -102,9 +111,9 @@ class EntryDialog(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
         for key, label, kind in fields:
-            if kind == "number":
+            if kind in ("number", "money"):
                 widget = QDoubleSpinBox()
-                configure_money_spin(widget, 4)
+                configure_money_spin(widget, 4 if kind == "number" else 0)
             elif kind in ("unit", "unit_optional"):
                 widget = QComboBox()
                 if kind == "unit_optional":
@@ -454,38 +463,82 @@ class Omdeyar(QMainWindow):
     def add_product(self):
         d = EntryDialog("افزودن کالا", [
             ("name","نام کالا","text"), ("barcode","بارکد کالا (اختیاری)","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
-            ("alt_unit","واحد دوم (گرم، بسته یا کارتن؛ اختیاری)","unit_optional"),
-            ("alt_factor","ضریب تبدیل به واحد پایه (مثلاً هر ۱۰۰۰ گرم = ۱ کیلو: ۰٫۰۰۱)","number"),
-            ("buy","قیمت خرید هر واحد پایه (ریال)","number"),
-            ("sell","قیمت خرده هر واحد پایه (ریال)","number"),
-            ("wholesale","قیمت عمده هر واحد پایه (ریال)","number"),
+            ("alt_unit","واحد دوم (اختیاری؛ کیلوگرم، عدد یا کارتن)","unit_optional"),
+            ("alt_factor","ضریب تبدیل واحد دوم به واحد پایه","number"),
+            ("buy","قیمت خرید هر واحد پایه (ریال)","money"),
+            ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
+            ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"),
             ("stock","موجودی اولیه بر اساس واحد پایه","number")
         ], self)
-        if d.exec() == QDialog.Accepted:
-            v = d.data()
-            if not v["name"]:
-                QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
-            if v["alt_unit"] and v["alt_factor"] <= 0:
-                QMessageBox.warning(self, "ضریب تبدیل نامعتبر", "ضریب تبدیل واحد دوم باید بیشتر از صفر باشد."); return
-            if v["barcode"]:
-                duplicate_barcode = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND name<>? COLLATE NOCASE", (v["barcode"], v["name"]))
-                if duplicate_barcode:
-                    QMessageBox.warning(self, "بارکد تکراری", f"این بارکد قبلاً برای کالای «{duplicate_barcode[0][1]}» ثبت شده است."); return
-            existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
-            if existing:
-                answer = QMessageBox.question(self, "افزایش موجودی", "این کالا قبلاً ثبت شده است. موجودی فعلی " + str(existing[0][1]) + " است. تعداد جدید به موجودی قبلی اضافه شود؟")
-                if answer != QMessageBox.Yes:
-                    return
-                self.db.conn.execute(
-                    "UPDATE products SET stock=stock+?, unit=?, alt_unit=?, alt_factor=?, buy_price=?, sell_price=?, wholesale_price=?, barcode=? WHERE id=?",
-                    (v["stock"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], v["barcode"], existing[0][0])
-                )
-            else:
-                self.db.conn.execute(
-                    "INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock,barcode) VALUES(?,?,?,?,?,?,?,?,?)",
-                    (v["name"], v["unit"] or "عدد", v["alt_unit"], (v["alt_factor"] if v["alt_factor"] > 0 else 1), v["buy"], v["sell"], v["wholesale"], v["stock"], v["barcode"])
-                )
-            self.db.conn.commit(); self.refresh_all()
+        if d.exec() != QDialog.Accepted: return
+        v = d.data()
+        if not v["name"]:
+            QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
+        if v["alt_unit"] and v["alt_factor"] <= 0:
+            QMessageBox.warning(self, "ضریب تبدیل نامعتبر", "ضریب تبدیل واحد دوم باید بیشتر از صفر باشد."); return
+        if v["barcode"]:
+            duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND name<>? COLLATE NOCASE", (v["barcode"], v["name"]))
+            if duplicate:
+                QMessageBox.warning(self, "بارکد تکراری", f"این بارکد قبلاً برای کالای «{duplicate[0][1]}» ثبت شده است."); return
+        existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
+        if existing:
+            answer = QMessageBox.question(self, "کالای تکراری", "این کالا قبلاً ثبت شده است. موجودی جدید به موجودی قبلی اضافه شود؟")
+            if answer != QMessageBox.Yes: return
+            self.db.conn.execute("UPDATE products SET stock=stock+?,unit=?,alt_unit=?,alt_factor=?,buy_price=?,sell_price=?,wholesale_price=?,barcode=?,is_active=1 WHERE id=?",
+                (v["stock"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["barcode"],existing[0][0]))
+        else:
+            self.db.conn.execute("INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock,barcode) VALUES(?,?,?,?,?,?,?,?,?)",
+                (v["name"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["stock"],v["barcode"]))
+        self.db.conn.commit(); self.refresh_all()
+
+    def edit_product(self):
+        row = self.products_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "ویرایش کالا", "ابتدا کالا را از فهرست انتخاب کنید."); return
+        product_id = int(self.products_table.item(row,0).text())
+        data = self.db.rows("SELECT name,barcode,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock FROM products WHERE id=?", (product_id,))
+        if not data: return
+        old = data[0]
+        fields = [
+            ("name","نام کالا","text"), ("barcode","بارکد کالا","text"), ("unit","واحد پایه","unit"),
+            ("alt_unit","واحد دوم (اختیاری)","unit_optional"), ("alt_factor","ضریب تبدیل","number"),
+            ("buy","قیمت خرید هر واحد پایه (ریال)","money"), ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
+            ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"), ("stock","موجودی بر اساس واحد پایه","number")]
+        d = EntryDialog("ویرایش کالا", fields, self)
+        for key, value in zip(["name","barcode","unit","alt_unit","alt_factor","buy","sell","wholesale","stock"], old):
+            w = d.values[key]
+            if isinstance(w, QDoubleSpinBox): w.setValue(float(value or 0))
+            elif isinstance(w, QComboBox): w.setCurrentText(str(value or ""))
+            else: w.setText(str(value or ""))
+        if d.exec() != QDialog.Accepted: return
+        v = d.data()
+        if not v["name"] or (v["alt_unit"] and v["alt_factor"] <= 0):
+            QMessageBox.warning(self, "اطلاعات نامعتبر", "نام کالا و ضریب تبدیل واحد دوم را بررسی کنید."); return
+        duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND id<>?", (v["barcode"], product_id)) if v["barcode"] else []
+        if duplicate:
+            QMessageBox.warning(self, "بارکد تکراری", f"این بارکد متعلق به کالای «{duplicate[0][1]}» است."); return
+        self.db.conn.execute("UPDATE products SET name=?,barcode=?,unit=?,alt_unit=?,alt_factor=?,buy_price=?,sell_price=?,wholesale_price=?,stock=? WHERE id=?",
+            (v["name"],v["barcode"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["stock"],product_id))
+        self.db.conn.commit(); self.refresh_all()
+        QMessageBox.information(self, "ویرایش کالا", "اطلاعات کالا به‌روزرسانی شد.")
+
+    def delete_product(self):
+        row = self.products_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "حذف کالا", "ابتدا کالا را از فهرست انتخاب کنید."); return
+        product_id = int(self.products_table.item(row,0).text())
+        state = self.db.rows("SELECT name,is_active FROM products WHERE id=?", (product_id,))
+        if not state: return
+        name, active = state[0]
+        if active:
+            answer = QMessageBox.question(self, "حذف کالا", f"«{name}» از فهرست فروش و خرید خارج شود؟ سوابق فاکتورهای قبلی حفظ می‌شوند.")
+            if answer != QMessageBox.Yes: return
+            self.db.conn.execute("UPDATE products SET is_active=0 WHERE id=?", (product_id,))
+        else:
+            answer = QMessageBox.question(self, "بازیابی کالا", f"«{name}» دوباره فعال شود؟")
+            if answer != QMessageBox.Yes: return
+            self.db.conn.execute("UPDATE products SET is_active=1 WHERE id=?", (product_id,))
+        self.db.conn.commit(); self.refresh_all()
 
     def refresh_account_entities(self, *_):
         entity_type = self.account_entity_type.currentData()
@@ -613,10 +666,28 @@ class Omdeyar(QMainWindow):
             self.purchase_unit_cost.setValue(row[0][0] * factor)
 
     def update_purchase_total(self, *_):
-        total = round(sum(item["quantity"] * item["unit_cost"] for item in self.purchase_cart))
+        total = total_amount(self.purchase_cart, "quantity", "unit_cost")
         self.purchase_total_label.setText(f"{money(total)} ریال")
         if self.purchase_supplier.currentData() is None:
             self.purchase_paid.setValue(total)
+
+    def load_purchase_units(self, product_id):
+        combo = self.purchase_unit_combo
+        combo.blockSignals(True); combo.clear()
+        allowed = {"کیلو": "کیلوگرم", "کیلوگرم": "کیلوگرم", "عدد": "عدد", "کارتن": "کارتن"}
+        if product_id is not None:
+            row = self.db.rows("SELECT unit,alt_unit,alt_factor FROM products WHERE id=?", (product_id,))
+            if row:
+                base, alternate, factor = row[0]
+                base_key = (base or "").strip()
+                if base_key in allowed:
+                    combo.addItem(allowed[base_key], 1.0)
+                alt_key = (alternate or "").strip()
+                if alt_key in allowed and factor and float(factor) > 0:
+                    combo.addItem(f"{allowed[alt_key]} (معادل {float(factor):g} {base})", float(factor))
+        if combo.count() == 0:
+            combo.addItem("واحد خرید مجاز تعریف نشده", None)
+        combo.blockSignals(False)
 
     def add_purchase_item(self):
         product_id = self.purchase_product.currentData()
@@ -628,6 +699,8 @@ class Omdeyar(QMainWindow):
             return
         name, base_unit = row[0]
         quantity, unit_cost = self.purchase_quantity.value(), self.purchase_unit_cost.value()
+        if self.purchase_unit_combo.currentData() is None:
+            QMessageBox.warning(self, "واحد خرید", "برای این کالا واحد خرید کیلوگرم، عدد یا کارتن تعریف نشده است. واحد پایه یا واحد دوم کالا را اصلاح کنید."); return
         factor = float(self.purchase_unit_combo.currentData() or 1)
         display_unit = self.purchase_unit_combo.currentText().split(" (معادل")[0] or base_unit
         if quantity <= 0 or unit_cost <= 0:
@@ -648,7 +721,7 @@ class Omdeyar(QMainWindow):
             values = [
                 item["product_id"], item["name"],
                 f'{item["quantity"]:g} {item["unit"]}',
-                money(item["unit_cost"]), money(item["quantity"] * item["unit_cost"])
+                money(item["unit_cost"]), money(rial(Decimal(str(item["quantity"])) * Decimal(str(item["unit_cost"]))))
             ]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
@@ -669,8 +742,8 @@ class Omdeyar(QMainWindow):
             QMessageBox.warning(self, "خرید", "حداقل یک کالا به خرید اضافه کنید.")
             return
         supplier_id = self.purchase_supplier.currentData()
-        total = round(sum(item["quantity"] * item["unit_cost"] for item in self.purchase_cart))
-        paid = self.purchase_paid.value()
+        total = total_amount(self.purchase_cart, "quantity", "unit_cost")
+        paid = rial(self.purchase_paid.value())
         if total <= 0 or paid > total:
             QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ خرید یا مبلغ پرداختی را بررسی کنید.")
             return
@@ -768,8 +841,7 @@ class Omdeyar(QMainWindow):
             self.sale_unit_price.setValue(base_price * factor)
 
     def update_sale_total(self, *_):
-        cart_total = sum(item["quantity"] * item["unit_price"] for item in self.sale_cart)
-        self.sale_total = round(cart_total)
+        self.sale_total = total_amount(self.sale_cart, "quantity", "unit_price")
         self.sale_total_label.setText(f"{money(self.sale_total)} ریال")
         if self.sale_customer.currentData() is None:
             self.sale_paid.setValue(self.sale_total)
@@ -810,7 +882,7 @@ class Omdeyar(QMainWindow):
             values = [
                 item["product_id"], item["name"],
                 f'{item["quantity"]:g} {item["unit"]}',
-                money(item["unit_price"]), money(item["quantity"] * item["unit_price"])
+                money(item["unit_price"]), money(rial(Decimal(str(item["quantity"])) * Decimal(str(item["unit_price"]))))
             ]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
@@ -831,8 +903,8 @@ class Omdeyar(QMainWindow):
             QMessageBox.warning(self, "فروش", "حداقل یک کالا به فاکتور اضافه کنید.")
             return
         customer_id = self.sale_customer.currentData()
-        total = round(sum(item["quantity"] * item["unit_price"] for item in self.sale_cart))
-        paid = self.sale_paid.value()
+        total = total_amount(self.sale_cart, "quantity", "unit_price")
+        paid = rial(self.sale_paid.value())
         if total <= 0:
             QMessageBox.warning(self, "مبلغ نامعتبر", "مبلغ فاکتور باید بیشتر از صفر باشد.")
             return
@@ -883,6 +955,36 @@ class Omdeyar(QMainWindow):
         self.refresh_all()
         self.sales_tabs.setCurrentIndex(1)
         self.show_invoice(sale_id, print_now=False)
+
+    def show_purchase_invoice(self, purchase_id):
+        from PySide6.QtWidgets import QTextBrowser
+        html = self.purchase_invoice_html(purchase_id)
+        if not html: return
+        preview = QDialog(self); preview.setWindowTitle(f"فاکتور خرید شماره {purchase_id}"); preview.resize(650,720)
+        browser = QTextBrowser(); browser.setHtml(html)
+        lay = QVBoxLayout(preview); lay.addWidget(browser)
+        btn = QPushButton("چاپ"); btn.clicked.connect(lambda: self.print_purchase_invoice_document(purchase_id))
+        lay.addWidget(btn); preview.exec()
+
+    def print_purchase_invoice_document(self, purchase_id):
+        from PySide6.QtGui import QTextDocument
+        doc = QTextDocument(); doc.setHtml(self.purchase_invoice_html(purchase_id))
+        printer = QPrinter(QPrinter.HighResolution)
+        if QPrintDialog(printer, self).exec() == QDialog.Accepted: doc.print_(printer)
+
+    def purchase_invoice_html(self, purchase_id):
+        purchase = self.db.rows("""SELECT p.id,COALESCE(s.name,'خرید نقدی'),COALESCE(s.phone,''),p.total,p.paid,p.created_at
+                                  FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id WHERE p.id=?""", (purchase_id,))
+        if not purchase: return ""
+        pid, supplier, phone, total, paid, created = purchase[0]
+        items = self.db.rows("""SELECT pr.name,pi.display_unit,pi.quantity,pi.unit_cost,pi.quantity*pi.unit_cost
+                                FROM purchase_items pi JOIN products pr ON pr.id=pi.product_id WHERE pi.purchase_id=?""", (purchase_id,))
+        rows = "".join(f"<tr><td>{name}</td><td>{qty:g} {unit}</td><td>{money(cost)}</td><td>{money(line_total)}</td></tr>" for name,unit,qty,cost,line_total in items)
+        return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
+        <h2 style="text-align:center;color:#21864b">{self.settings.value("store/name", "فروشگاه")}</h2><h3 style="text-align:center">فاکتور خرید شماره {pid}</h3>
+        <p>تاریخ: {created}<br>تأمین‌کننده: {supplier}<br>تلفن: {phone}</p>
+        <table width="100%" border="1" cellspacing="0" cellpadding="7"><tr><th>شرح کالا</th><th>تعداد</th><th>قیمت واحد (ریال)</th><th>مبلغ (ریال)</th></tr>{rows}</table>
+        <h3>جمع کل: {money(total)} ریال</h3><p>مبلغ پرداخت‌شده: {money(paid)} ریال<br>مانده: {money(total-paid)} ریال</p></body></html>"""
 
     def invoice_html(self, sale_id):
         sale = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),COALESCE(c.phone,''),s.total,s.paid,s.created_at
