@@ -1,4 +1,9 @@
 import sys
+import socket
+import threading
+import time
+import json
+from io import BytesIO
 from calculations import rial, total_amount, line_amount, convert_quantity, unit_price_for_conversion, weighted_average_cost
 import sqlite3
 import smtplib
@@ -10,7 +15,7 @@ from email.message import EmailMessage
 from decimal import Decimal
 
 from PySide6.QtCore import Qt, QTimer, QSettings, QLocale, QEvent
-from PySide6.QtGui import QIcon, QValidator
+from PySide6.QtGui import QIcon, QValidator, QPixmap
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -301,6 +306,80 @@ class Omdeyar(QMainWindow):
         self.backup_timer.timeout.connect(self.check_scheduled_backup)
         self.backup_timer.start(60_000)
         self.check_scheduled_backup()
+
+    def show_mobile_pairing(self):
+        """Start the read-only LAN API and show a QR code for the companion app."""
+        try:
+            import mobile_api
+            import uvicorn
+
+            # If the service is not already listening, run it inside this desktop process.
+            probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                already_running = probe.connect_ex(("127.0.0.1", 8765)) == 0
+            finally:
+                probe.close()
+            if not already_running:
+                config = uvicorn.Config(mobile_api.app, host="0.0.0.0", port=8765, log_level="warning")
+                self.mobile_api_server = uvicorn.Server(config)
+                self.mobile_api_thread = threading.Thread(target=self.mobile_api_server.run, daemon=True)
+                self.mobile_api_thread.start()
+                for _ in range(40):
+                    if self.mobile_api_server.started:
+                        break
+                    time.sleep(0.1)
+                if not self.mobile_api_server.started:
+                    raise RuntimeError("سرویس ارتباطی روی پورت 8765 راه‌اندازی نشد.")
+
+            # Determine the active LAN IPv4 address without sending application data.
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.connect(("192.0.2.1", 80))
+                local_ip = sock.getsockname()[0]
+            finally:
+                sock.close()
+            if not local_ip or local_ip.startswith("127."):
+                raise RuntimeError("آدرس شبکه محلی رایانه پیدا نشد.")
+
+            payload = {
+                "type": "hesabdar_pair",
+                "version": 1,
+                "url": f"http://{local_ip}:8765",
+                "token": mobile_api.TOKEN,
+            }
+            import qrcode
+            qr_image = qrcode.make(json.dumps(payload, ensure_ascii=False))
+            buffer = BytesIO()
+            qr_image.save(buffer, format="PNG")
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(buffer.getvalue(), "PNG"):
+                raise RuntimeError("ساخت تصویر QR Code ناموفق بود.")
+
+            dialog = QDialog(self)
+            dialog.setWindowTitle("اتصال گوشی به Hesab.Dar")
+            dialog.setMinimumWidth(390)
+            box = QVBoxLayout(dialog)
+            heading = QLabel("این کد را با برنامه اندروید اسکن کنید")
+            heading.setAlignment(Qt.AlignCenter)
+            heading.setStyleSheet("font-size: 11pt; font-weight: bold;")
+            box.addWidget(heading)
+            qr_label = QLabel()
+            qr_label.setAlignment(Qt.AlignCenter)
+            qr_label.setPixmap(pixmap.scaled(280, 280, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            box.addWidget(qr_label)
+            address = QLabel(f"آدرس رایانه: {local_ip}:8765")
+            address.setAlignment(Qt.AlignCenter)
+            box.addWidget(address)
+            note = QLabel("گوشی و رایانه باید به یک Wi-Fi متصل باشند. اگر ویندوز اجازه دسترسی شبکه خواست، فقط شبکه‌های خصوصی را مجاز کنید. این اتصال برای شبکه محلی مورد اعتماد است؛ پورت 8765 را روی اینترنت عمومی باز نکنید.")
+            note.setWordWrap(True)
+            note.setStyleSheet("color:#65786b; padding:8px;")
+            box.addWidget(note)
+            close_button = QPushButton("بستن")
+            close_button.clicked.connect(dialog.accept)
+            box.addWidget(close_button)
+            dialog.exec()
+        except Exception as exc:
+            QMessageBox.critical(self, "خطا در اتصال گوشی", f"نمایش کد اتصال انجام نشد:\\n{exc}")
 
     def page(self, title):
         page = QWidget()
@@ -650,6 +729,16 @@ class Omdeyar(QMainWindow):
         barcode_note.setWordWrap(True)
         device_form.addRow(barcode_note)
         layout.addWidget(group)
+
+        mobile_group = QGroupBox("اتصال نسخه اندروید")
+        mobile_layout = QVBoxLayout(mobile_group)
+        mobile_note = QLabel("برای اتصال گوشی، هر دو دستگاه را به یک شبکه Wi-Fi وصل کنید و کد QR را در برنامه اندروید اسکن کنید. اطلاعات فقط از رایانه به گوشی ارسال می‌شود.")
+        mobile_note.setWordWrap(True)
+        mobile_layout.addWidget(mobile_note)
+        pair_button = QPushButton("نمایش QR Code اتصال گوشی")
+        pair_button.clicked.connect(self.show_mobile_pairing)
+        mobile_layout.addWidget(pair_button)
+        layout.addWidget(mobile_group)
 
         group = QGroupBox("ارسال خودکار نسخه پشتیبان به ایمیل")
         form = QFormLayout(group)
