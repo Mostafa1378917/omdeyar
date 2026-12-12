@@ -9,13 +9,13 @@ from email.message import EmailMessage
 from decimal import Decimal, ROUND_HALF_UP
 
 from PySide6.QtCore import Qt, QTimer, QSettings, QLocale
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QValidator
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QDialog,
     QFormLayout, QLineEdit, QComboBox, QDoubleSpinBox, QMessageBox,
-    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter, QValidator
+    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter
 )
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
@@ -737,7 +737,7 @@ class Omdeyar(QMainWindow):
             row = self.db.rows("SELECT unit,alt_unit,alt_factor FROM products WHERE id=? AND is_active=1", (product_id,))
             if row:
                 base, alternate, factor = row[0]
-                base = (base or "عدد").strip()
+                base = (base or "عدد").strip() or "عدد"
                 combo.addItem(base, 1.0)
                 if alternate and factor and float(factor) > 0 and alternate.strip() != base:
                     combo.addItem(f"{alternate.strip()} (معادل {quantity_text(factor)} {base})", float(factor))
@@ -756,7 +756,7 @@ class Omdeyar(QMainWindow):
         name, base_unit = row[0]
         quantity, unit_cost = self.purchase_quantity.value(), self.purchase_unit_cost.value()
         if self.purchase_unit_combo.currentData() is None:
-            QMessageBox.warning(self, "واحد خرید", "برای این کالا واحد خرید کیلوگرم، عدد یا کارتن تعریف نشده است. واحد پایه یا واحد دوم کالا را اصلاح کنید."); return
+            QMessageBox.warning(self, "واحد خرید", "واحد خرید این کالا تعریف نشده است. ابتدا واحد پایه یا واحد دوم کالا را در مشخصات کالا اصلاح کنید."); return
         factor = float(self.purchase_unit_combo.currentData() or 1)
         display_unit = self.purchase_unit_combo.currentText().split(" (معادل")[0] or base_unit
         if quantity <= 0 or unit_cost <= 0:
