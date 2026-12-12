@@ -578,7 +578,7 @@ class Omdeyar(QMainWindow):
         table.verticalHeader().setVisible(False)
 
     def add_product_from_purchase(self):
-        product_id = self.add_product()
+        product_id = self.add_product(from_purchase=True)
         if product_id is None:
             return
         self.refresh_all()
@@ -588,18 +588,22 @@ class Omdeyar(QMainWindow):
             self.on_purchase_product_changed()
             self.purchase_quantity.setFocus()
 
-    def add_product(self):
-        d = EntryDialog("افزودن کالا", [
+    def add_product(self, from_purchase=False):
+        fields = [
             ("name","نام کالا","text"), ("barcode","بارکد کالا (اختیاری)","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
             ("alt_unit","واحد دوم (اختیاری؛ کیلوگرم، عدد یا کارتن)","unit_optional"),
             ("alt_factor","ضریب تبدیل واحد دوم به واحد پایه (خودکار برای کیلو/گرم/تن)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
-            ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"),
-            ("stock","موجودی اولیه بر اساس واحد پایه","number")
-        ], self)
+            ("wholesale","قیمت عمده هر واحد پایه (ریال)","money")
+        ]
+        if not from_purchase:
+            fields.append(("stock","موجودی اولیه بر اساس واحد پایه","number"))
+        d = EntryDialog("افزودن کالا", fields, self)
         if d.exec() != QDialog.Accepted: return None
         v = d.data()
+        if from_purchase:
+            v["stock"] = 0
         if not v["name"]:
             QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return None
         if v["alt_unit"] and v["alt_factor"] <= 0:
