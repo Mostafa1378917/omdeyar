@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 
-from PySide6.QtCore import Qt, QTimer, QSettings
+from PySide6.QtCore import Qt, QTimer, QSettings, QLocale
 from PySide6.QtGui import QIcon
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 from PySide6.QtWidgets import (
@@ -28,7 +28,8 @@ def money(value):
 
 
 def configure_money_spin(widget, decimals=0):
-    widget.setRange(0, 1_000_000_000)
+    widget.setRange(0, 999_999_999_999_999)
+    widget.setLocale(QLocale(QLocale.English, QLocale.UnitedStates))
     widget.setDecimals(decimals)
     widget.setGroupSeparatorShown(True)
     widget.setSpecialValueText("")
@@ -43,7 +44,7 @@ class Database:
 
     def setup(self):
         self.conn.executescript("""
-        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0,wholesale_price REAL NOT NULL DEFAULT 0,alt_unit TEXT NOT NULL DEFAULT '',alt_factor REAL NOT NULL DEFAULT 1,barcode TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,unit TEXT NOT NULL DEFAULT 'عدد',buy_price REAL NOT NULL DEFAULT 0,sell_price REAL NOT NULL DEFAULT 0,stock REAL NOT NULL DEFAULT 0,wholesale_price REAL NOT NULL DEFAULT 0,alt_unit TEXT NOT NULL DEFAULT '',alt_factor REAL NOT NULL DEFAULT 1,barcode TEXT NOT NULL DEFAULT '',is_active INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS suppliers(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,phone TEXT DEFAULT '',balance REAL NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY AUTOINCREMENT,supplier_id INTEGER,total REAL NOT NULL,paid REAL NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(supplier_id) REFERENCES suppliers(id));
@@ -56,7 +57,7 @@ class Database:
         """)
         # افزودن ستون‌ها به دیتابیس‌های نصب‌شده قبلی بدون حذف اطلاعات
         migrations = {
-            "products": [("wholesale_price", "REAL NOT NULL DEFAULT 0"), ("alt_unit", "TEXT NOT NULL DEFAULT ''"), ("alt_factor", "REAL NOT NULL DEFAULT 1"), ("barcode", "TEXT NOT NULL DEFAULT ''")],
+            "products": [("wholesale_price", "REAL NOT NULL DEFAULT 0"), ("alt_unit", "TEXT NOT NULL DEFAULT ''"), ("alt_factor", "REAL NOT NULL DEFAULT 1"), ("barcode", "TEXT NOT NULL DEFAULT ''"), ("is_active", "INTEGER NOT NULL DEFAULT 1")],
             "purchase_items": [("conversion_factor", "REAL NOT NULL DEFAULT 1"), ("display_unit", "TEXT NOT NULL DEFAULT ''")],
             "sale_items": [("conversion_factor", "REAL NOT NULL DEFAULT 1"), ("display_unit", "TEXT NOT NULL DEFAULT ''"), ("price_level", "TEXT NOT NULL DEFAULT 'retail'")]
         }
@@ -196,16 +197,21 @@ class Omdeyar(QMainWindow):
 
     def build_products(self):
         page, layout = self.page("کالاها و انبار")
+        self.inventory_tabs = QTabWidget(); layout.addWidget(self.inventory_tabs)
+        products_page = QWidget(); products_layout = QVBoxLayout(products_page)
+        self.inventory_tabs.addTab(products_page, "کالاها و موجودی")
         bar = QHBoxLayout()
         add, refresh = QPushButton("＋ افزودن کالا"), QPushButton("به‌روزرسانی")
         add.clicked.connect(self.add_product)
         refresh.clicked.connect(self.refresh_products)
-        bar.addWidget(add); bar.addWidget(refresh); bar.addStretch()
-        layout.addLayout(bar)
-        self.products_table = QTableWidget(0, 6)
-        self.products_table.setHorizontalHeaderLabels(["کد", "نام کالا", "واحد پایه", "قیمت خرید", "خرده / عمده", "موجودی"])
+        edit, delete = QPushButton("ویرایش کالای انتخاب‌شده"), QPushButton("حذف / بازیابی کالا")
+        edit.clicked.connect(self.edit_product); delete.clicked.connect(self.delete_product)
+        bar.addWidget(add); bar.addWidget(refresh); bar.addWidget(edit); bar.addWidget(delete); bar.addStretch()
+        products_layout.addLayout(bar)
+        self.products_table = QTableWidget(0, 8)
+        self.products_table.setHorizontalHeaderLabels(["کد", "نام کالا", "بارکد", "واحد پایه", "قیمت خرید", "خرده / عمده", "موجودی", "وضعیت"])
         self.prepare_table(self.products_table)
-        layout.addWidget(self.products_table)
+        products_layout.addWidget(self.products_table)
 
     def build_customers(self):
         page, layout = self.page("مشتریان")
@@ -262,7 +268,8 @@ class Omdeyar(QMainWindow):
         self.refresh_account_entities()
 
     def build_purchases(self):
-        page, layout = self.page("خرید و ورود موجودی")
+        page = QWidget(); layout = QVBoxLayout(page)
+        self.inventory_tabs.addTab(page, "ثبت خرید / ورود موجودی")
         form = QFormLayout()
         self.purchase_supplier = QComboBox()
         self.purchase_product = QComboBox()
@@ -308,13 +315,18 @@ class Omdeyar(QMainWindow):
         save.clicked.connect(self.record_purchase)
         buttons.addWidget(save); buttons.addStretch()
         layout.addLayout(buttons)
-        self.purchases_table = QTableWidget(0, 6)
-        self.purchases_table.setHorizontalHeaderLabels(["شماره", "تأمین‌کننده", "مبلغ کل", "پرداختی", "مانده", "تاریخ و ساعت"])
+        history_page = QWidget(); history_layout = QVBoxLayout(history_page)
+        self.inventory_tabs.addTab(history_page, "تاریخچه خرید")
+        self.purchases_table = QTableWidget(0, 7)
+        self.purchases_table.setHorizontalHeaderLabels(["شماره", "تأمین‌کننده", "مبلغ کل", "پرداختی", "مانده", "تاریخ و ساعت", "فاکتور"])
         self.prepare_table(self.purchases_table)
-        layout.addWidget(self.purchases_table)
+        history_layout.addWidget(self.purchases_table)
 
     def build_sales(self):
         page, layout = self.page("فروش و فاکتورها")
+        self.sales_tabs = QTabWidget(); layout.addWidget(self.sales_tabs)
+        entry_page = QWidget(); entry_layout = QVBoxLayout(entry_page); self.sales_tabs.addTab(entry_page, "صدور فاکتور")
+        history_page = QWidget(); history_layout = QVBoxLayout(history_page); self.sales_tabs.addTab(history_page, "تاریخچه فروش")
         form = QFormLayout()
         self.sale_cart = []
         self.sale_product = QComboBox()
@@ -344,7 +356,7 @@ class Omdeyar(QMainWindow):
         form.addRow("مشتری (برای فروش نسیه انتخاب شود):", self.sale_customer)
         form.addRow("تعداد:", self.sale_quantity)
         form.addRow("قیمت واحد انتخابی (ریال):", self.sale_unit_price)
-        layout.addLayout(form)
+        entry_layout.addLayout(form)
 
         cart_bar = QHBoxLayout()
         add_item = QPushButton("＋ افزودن کالا به فاکتور")
@@ -352,12 +364,12 @@ class Omdeyar(QMainWindow):
         add_item.clicked.connect(self.add_sale_item)
         remove_item.clicked.connect(self.remove_sale_item)
         cart_bar.addWidget(add_item); cart_bar.addWidget(remove_item); cart_bar.addStretch()
-        layout.addLayout(cart_bar)
+        entry_layout.addLayout(cart_bar)
 
         self.sale_cart_table = QTableWidget(0, 5)
         self.sale_cart_table.setHorizontalHeaderLabels(["کد کالا", "نام کالا", "تعداد", "قیمت واحد (ریال)", "جمع (ریال)"])
         self.prepare_table(self.sale_cart_table)
-        layout.addWidget(self.sale_cart_table)
+        entry_layout.addWidget(self.sale_cart_table)
         form.addRow("جمع کل فاکتور:", self.sale_total_label)
         form.addRow("مبلغ دریافت‌شده (ریال):", self.sale_paid)
         self.sale_total = 0
@@ -373,15 +385,15 @@ class Omdeyar(QMainWindow):
         save.clicked.connect(self.record_sale)
         invoice.clicked.connect(self.print_selected_invoice)
         buttons.addWidget(save); buttons.addWidget(invoice); buttons.addStretch()
-        layout.addLayout(buttons)
-        self.sales_table = QTableWidget(0, 6)
-        self.sales_table.setHorizontalHeaderLabels(["شماره", "مشتری", "مبلغ کل", "دریافتی", "مانده", "تاریخ و ساعت"])
+        entry_layout.addLayout(buttons)
+        self.sales_table = QTableWidget(0, 7)
+        self.sales_table.setHorizontalHeaderLabels(["شماره", "مشتری", "مبلغ کل", "دریافتی", "مانده", "تاریخ و ساعت", "فاکتور"])
         self.prepare_table(self.sales_table)
         self.sales_table.cellDoubleClicked.connect(lambda *_: self.print_selected_invoice())
-        layout.addWidget(self.sales_table)
-        hint = QLabel("برای مشاهده و چاپ فاکتور، روی ردیف فروش دوبار کلیک کنید.")
+        history_layout.addWidget(self.sales_table)
+        hint = QLabel("برای چاپ فاکتور، روی دکمه چاپ همان ردیف بزنید یا ردیف را دوبار لمس کنید.")
         hint.setStyleSheet("color:#718477; padding:4px;")
-        layout.addWidget(hint)
+        history_layout.addWidget(hint)
 
     def build_settings(self):
         page, layout = self.page("تنظیمات و پشتیبان‌گیری")
@@ -587,7 +599,7 @@ class Omdeyar(QMainWindow):
 
     def on_purchase_product_changed(self, *_):
         product_id = self.purchase_product.currentData()
-        self.load_product_units(self.purchase_unit_combo, product_id)
+        self.load_purchase_units(product_id)
         self.on_purchase_unit_changed()
 
     def on_purchase_unit_changed(self, *_):
@@ -708,7 +720,8 @@ class Omdeyar(QMainWindow):
         self.refresh_purchase_cart()
         self.purchase_paid.setValue(0)
         self.refresh_all()
-        QMessageBox.information(self, "خرید ثبت شد", f"خرید شماره {purchase_id} ثبت شد و موجودی کالاها افزایش یافت.")
+        self.inventory_tabs.setCurrentIndex(2)
+        self.show_purchase_invoice(purchase_id)
 
     def handle_barcode_scan(self):
         if not self.settings.value("barcode/enabled", "false") == "true":
@@ -866,9 +879,10 @@ class Omdeyar(QMainWindow):
         self.sale_cart.clear()
         self.refresh_sale_cart()
         self.sale_paid.setValue(0)
-        self.refresh_all()
-        self.show_invoice(sale_id, print_now=True)
         self.sale_quantity.setValue(1)
+        self.refresh_all()
+        self.sales_tabs.setCurrentIndex(1)
+        self.show_invoice(sale_id, print_now=False)
 
     def invoice_html(self, sale_id):
         sale = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),COALESCE(c.phone,''),s.total,s.paid,s.created_at
@@ -916,8 +930,12 @@ class Omdeyar(QMainWindow):
         if item: self.show_invoice(int(item.text()), print_now=False)
 
     def refresh_products(self):
-        rows = self.db.rows("SELECT id,name,unit,buy_price,sell_price,stock,wholesale_price FROM products ORDER BY id DESC")
-        self.fill_table(self.products_table, [[r[0],r[1],r[2],money(r[3])+" ریال",money(r[4])+" / "+money(r[6])+" ریال",f"{r[5]:g} {r[2]}"] for r in rows])
+        rows = self.db.rows("SELECT id,name,barcode,unit,buy_price,sell_price,stock,wholesale_price,is_active FROM products ORDER BY id DESC")
+        self.products_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            values = [r[0], r[1], r[2] or "—", r[3], money(r[4])+" ریال", money(r[5])+" / "+money(r[7])+" ریال", f"{r[6]:g} {r[3]}", "فعال" if r[8] else "حذف‌شده"]
+            for j, value in enumerate(values):
+                cell=QTableWidgetItem(str(value)); cell.setTextAlignment(Qt.AlignCenter); self.products_table.setItem(i,j,cell)
 
     def refresh_customers(self):
         rows = self.db.rows("SELECT id,name,phone,balance FROM customers ORDER BY id DESC")
@@ -930,12 +948,22 @@ class Omdeyar(QMainWindow):
     def refresh_purchases(self):
         rows = self.db.rows("""SELECT p.id,COALESCE(s.name,'خرید نقدی'),p.total,p.paid,p.total-p.paid,p.created_at
                                FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.id DESC""")
-        self.fill_table(self.purchases_table, [[r[0],r[1],money(r[2])+" ریال",money(r[3])+" ریال",money(r[4])+" ریال",r[5]] for r in rows])
+        self.purchases_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            for j, value in enumerate([r[0],r[1],money(r[2])+" ریال",money(r[3])+" ریال",money(r[4])+" ریال",r[5]]):
+                cell=QTableWidgetItem(str(value)); cell.setTextAlignment(Qt.AlignCenter); self.purchases_table.setItem(i,j,cell)
+            btn=QPushButton("چاپ فاکتور"); btn.clicked.connect(lambda checked=False, pid=r[0]: self.show_purchase_invoice(pid))
+            self.purchases_table.setCellWidget(i,6,btn)
 
     def refresh_sales(self):
         rows = self.db.rows("""SELECT s.id,COALESCE(c.name,'مشتری نقدی'),s.total,s.paid,s.total-s.paid,s.created_at
                                FROM sales s LEFT JOIN customers c ON c.id=s.customer_id ORDER BY s.id DESC""")
-        self.fill_table(self.sales_table, [[r[0],r[1],money(r[2])+" ریال",money(r[3])+" ریال",money(r[4])+" ریال",r[5]] for r in rows])
+        self.sales_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            for j, value in enumerate([r[0],r[1],money(r[2])+" ریال",money(r[3])+" ریال",money(r[4])+" ریال",r[5]]):
+                cell=QTableWidgetItem(str(value)); cell.setTextAlignment(Qt.AlignCenter); self.sales_table.setItem(i,j,cell)
+            btn=QPushButton("چاپ فاکتور"); btn.clicked.connect(lambda checked=False, sid=r[0]: self.show_invoice(sid, print_now=False))
+            self.sales_table.setCellWidget(i,6,btn)
 
     def fill_table(self, table, rows):
         table.setRowCount(len(rows))
@@ -951,7 +979,7 @@ class Omdeyar(QMainWindow):
             current_product = self.purchase_product.currentData()
             self.purchase_product.blockSignals(True)
             self.purchase_product.clear()
-            for pid, name, price, stock in self.db.rows("SELECT id,name,buy_price,stock FROM products ORDER BY name"):
+            for pid, name, price, stock in self.db.rows("SELECT id,name,buy_price,stock FROM products WHERE is_active=1 ORDER BY name"):
                 self.purchase_product.addItem(f"{name} | خرید: {money(price)} ریال | موجودی: {stock:g}", pid)
             index = self.purchase_product.findData(current_product)
             if index >= 0:
@@ -959,7 +987,7 @@ class Omdeyar(QMainWindow):
             self.purchase_product.blockSignals(False)
             if self.purchase_product.count():
                 selected = self.purchase_product.currentData()
-                self.load_product_units(self.purchase_unit_combo, selected)
+                self.load_purchase_units(selected)
                 factor = float(self.purchase_unit_combo.currentData() or 1)
                 self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0] * factor)
             current_supplier = self.purchase_supplier.currentData()
@@ -975,7 +1003,7 @@ class Omdeyar(QMainWindow):
         if hasattr(self, "sale_product"):
             current = self.sale_product.currentData()
             self.sale_product.blockSignals(True); self.sale_product.clear()
-            for pid,name,price,stock in self.db.rows("SELECT id,name,sell_price,stock FROM products ORDER BY name"):
+            for pid,name,price,stock in self.db.rows("SELECT id,name,sell_price,stock FROM products WHERE is_active=1 ORDER BY name"):
                 self.sale_product.addItem(f"{name} | {money(price)} ریال | موجودی: {stock:g}",pid)
             idx = self.sale_product.findData(current)
             if idx >= 0: self.sale_product.setCurrentIndex(idx)
