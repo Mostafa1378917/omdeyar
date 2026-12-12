@@ -212,6 +212,11 @@ class EntryDialog(QDialog):
             elif isinstance(widget, QDoubleSpinBox):
                 widget.lineEdit().installEventFilter(self)
             form.addRow(label, widget)
+        if "product_type" in self.values and "unit" in self.values:
+            defaults = {"عددی": "عدد", "وزنی": "کیلوگرم", "حجمی": "لیتر", "طولی": "متر", "سایر": "عدد"}
+            self.values["product_type"].currentTextChanged.connect(
+                lambda value: self.values["unit"].setCurrentText(defaults.get(value, "عدد"))
+            )
         layout.addLayout(form)
         if "unit" in self.values and "alt_unit" in self.values and "alt_factor" in self.values:
             def update_automatic_factor(*_):
@@ -702,7 +707,7 @@ class Omdeyar(QMainWindow):
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"), ("stock","موجودی بر اساس واحد پایه","number")]
         d = EntryDialog("ویرایش کالا", fields, self)
         initial = dict(zip(["name","barcode","unit","alt_unit","alt_factor","buy","sell","wholesale","stock","product_type","pack_unit","units_per_pack","packs_per_carton"], old))
-        initial = {key: initial[key] for key in ["name","barcode","unit","buy","sell","wholesale","stock","product_type","pack_unit","units_per_pack","packs_per_carton"]}
+        initial = {key: initial[key] for key in ["name","barcode","product_type","unit","pack_unit","units_per_pack","packs_per_carton","buy","sell","wholesale","stock"]}
         for key, value in initial.items():
             w = d.values[key]
             if isinstance(w, QDoubleSpinBox): w.setValue(float(value or 0))
