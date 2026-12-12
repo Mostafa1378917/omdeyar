@@ -1,4 +1,5 @@
 import sys
+from calculations import rial, total_amount, line_amount, convert_quantity, unit_price_for_conversion, weighted_average_cost
 import sqlite3
 import smtplib
 import shutil
@@ -6,7 +7,7 @@ import tempfile
 from pathlib import Path
 from datetime import datetime, timedelta
 from email.message import EmailMessage
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 
 from PySide6.QtCore import Qt, QTimer, QSettings, QLocale, QEvent
 from PySide6.QtGui import QIcon, QValidator
@@ -22,14 +23,6 @@ APP_DIR = Path.home() / "Documents" / "Omdeyar"
 APP_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = APP_DIR / "omdeyar.db"
 SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
-
-
-def rial(value):
-    return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
-def total_amount(items, quantity_key, price_key):
-    return rial(sum((Decimal(str(item[quantity_key])) * Decimal(str(item[price_key])) for item in items), Decimal("0")))
 
 
 def money(value):
@@ -899,7 +892,7 @@ class Omdeyar(QMainWindow):
         row = self.db.rows("SELECT buy_price FROM products WHERE id=?", (product_id,))
         factor = float(factor_value)
         if row:
-            self.purchase_unit_cost.setValue(row[0][0] * factor)
+            self.purchase_unit_cost.setValue(unit_price_for_conversion(row[0][0], factor))
 
     def update_purchase_total(self, *_):
         total = total_amount(self.purchase_cart, "quantity", "unit_cost")
@@ -940,7 +933,7 @@ class Omdeyar(QMainWindow):
         self.purchase_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
             "quantity": quantity, "unit_cost": unit_cost,
-            "base_quantity": float(Decimal(str(quantity)) * Decimal(str(factor))), "factor": factor,
+            "base_quantity": float(convert_quantity(quantity, factor)), "factor": factor,
             "base_unit_cost": float(Decimal(str(unit_cost)) / Decimal(str(factor)))
         })
         self.refresh_purchase_cart()
@@ -952,7 +945,7 @@ class Omdeyar(QMainWindow):
             values = [
                 item["product_id"], item["name"],
                 f'{quantity_text(item["quantity"])} {item["unit"]}',
-                money(item["unit_cost"]), money(rial(Decimal(str(item["quantity"])) * Decimal(str(item["unit_cost"]))))
+                money(item["unit_cost"]), money(line_amount(item["quantity"], item["unit_cost"]))
             ]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
@@ -1000,9 +993,9 @@ class Omdeyar(QMainWindow):
                 new_stock_decimal = Decimal(str(old_stock)) + Decimal(str(item["base_quantity"]))
                 new_stock = float(new_stock_decimal)
                 # میانگین موزون بهای موجودی بر اساس واحد پایه
-                average_cost = float(((Decimal(str(old_cost)) * Decimal(str(old_stock))) +
-                    (Decimal(str(item["base_unit_cost"])) * Decimal(str(item["base_quantity"])))) /
-                    new_stock_decimal) if new_stock_decimal else item["base_unit_cost"]
+                average_cost = float(weighted_average_cost(
+                    old_cost, old_stock, item["base_unit_cost"], item["base_quantity"]
+                ))
                 cur.execute(
                     "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost,conversion_factor,display_unit) VALUES(?,?,?,?,?,?)",
                     (purchase_id, item["product_id"], item["quantity"], item["unit_cost"], item["factor"], item["unit"])
@@ -1072,7 +1065,7 @@ class Omdeyar(QMainWindow):
             level = self.sale_price_level.currentData() or "retail"
             base_price = row[0][1] if level == "wholesale" else row[0][0]
             factor = float(self.sale_unit_combo.currentData() or 1)
-            self.sale_unit_price.setValue(base_price * factor)
+            self.sale_unit_price.setValue(unit_price_for_conversion(base_price, factor))
 
     def update_sale_total(self, *_):
         self.sale_total = total_amount(self.sale_cart, "quantity", "unit_price")
@@ -1093,7 +1086,7 @@ class Omdeyar(QMainWindow):
         unit_price = self.sale_unit_price.value()
         factor = float(self.sale_unit_combo.currentData() or 1)
         display_unit = self.sale_unit_combo.currentText().split(" (معادل")[0] or base_unit
-        base_quantity = quantity * factor
+        base_quantity = convert_quantity(quantity, factor)
         already_added = sum(x.get("base_quantity", x["quantity"]) for x in self.sale_cart if x["product_id"] == product_id)
         if quantity <= 0 or unit_price <= 0:
             QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت واحد باید بیشتر از صفر باشند.")
@@ -1104,7 +1097,7 @@ class Omdeyar(QMainWindow):
         self.sale_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
             "quantity": quantity, "unit_price": unit_price,
-            "base_quantity": float(Decimal(str(quantity)) * Decimal(str(factor))), "factor": factor,
+            "base_quantity": float(base_quantity), "factor": factor,
             "price_level": self.sale_price_level.currentData() or "retail"
         })
         self.refresh_sale_cart()
@@ -1116,7 +1109,7 @@ class Omdeyar(QMainWindow):
             values = [
                 item["product_id"], item["name"],
                 f'{quantity_text(item["quantity"])} {item["unit"]}',
-                money(item["unit_price"]), money(rial(Decimal(str(item["quantity"])) * Decimal(str(item["unit_price"]))))
+                money(item["unit_price"]), money(line_amount(item["quantity"], item["unit_price"]))
             ]
             for col, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
