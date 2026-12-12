@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 void main() => runApp(const HesabDarApp());
 
@@ -126,6 +127,158 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     tokenController.dispose();
   }
 
+  Future<void> scanAndPair() async {
+    var handled = false;
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('اسکن کد اتصال رایانه'),
+        content: SizedBox(
+          width: 300,
+          height: 300,
+          child: MobileScanner(
+            onDetect: (capture) {
+              if (handled || capture.barcodes.isEmpty) return;
+              final value = capture.barcodes.first.rawValue;
+              if (value == null || value.isEmpty) return;
+              try {
+                final data = jsonDecode(value) as Map<String, dynamic>;
+                if (data['type'] != 'hesabdar_pair' || data['version'] != 1) return;
+                final url = data['url'] as String?;
+                final accessToken = data['token'] as String?;
+                final parsed = Uri.tryParse(url ?? '');
+                if (parsed == null || parsed.host.isEmpty ||
+                    (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+                    accessToken == null || accessToken.isEmpty) return;
+                handled = true;
+                Navigator.of(dialogContext).pop(value);
+              } catch (_) {
+                // Ignore QR codes that do not belong to Hesab.Dar.
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
+        ],
+      ),
+    );
+    if (raw == null || !mounted) return;
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final nextUrl = (data['url'] as String).replaceAll(RegExp(r'/+
+    final n = (value is num ? value : num.tryParse('$value') ?? 0).round();
+    final s = n.abs().toString();
+    final out = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
+      out.write(s[i]);
+    }
+    return '${n < 0 ? '-' : ''}$out ریال';
+  }
+
+  List<dynamic> listAt(String path) => cache[path] is List ? cache[path] as List : const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [_dashboard(), _products(), _customers(), _sales()];
+    return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
+      appBar: AppBar(title: const Text('Hesab.Dar'), actions: [
+        IconButton(onPressed: scanAndPair, tooltip: 'اتصال با QR Code', icon: const Icon(Icons.qr_code_scanner)),
+        IconButton(onPressed: loading ? null : refreshAll, icon: loading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync)),
+        IconButton(onPressed: openSettings, icon: const Icon(Icons.settings)),
+      ]),
+      body: Column(children: [
+        if (error.isNotEmpty) MaterialBanner(content: Text(error, style: const TextStyle(fontSize: 12)), actions: [TextButton(onPressed: refreshAll, child: const Text('تلاش مجدد'))]),
+        if (lastSync != null) Padding(padding: const EdgeInsets.all(8), child: Text('آخرین دریافت: ${lastSync!.toLocal().toString().substring(0, 16)}', style: Theme.of(context).textTheme.bodySmall)),
+        Expanded(child: pages[tab]),
+      ]),
+      bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
+        NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'داشبورد'),
+        NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'کالاها'),
+        NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتریان'),
+        NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'فروش‌ها'),
+      ]),
+    ));
+  }
+
+  Widget _dashboard() {
+    final d = cache['/api/v1/dashboard'] as Map<String, dynamic>?;
+    if (d == null) return _empty('برای دریافت اطلاعات، اتصال رایانه را در تنظیمات وارد کنید.');
+    final cards = [
+      ('فروش امروز', rial(d['today_sales_total_rial']), Icons.point_of_sale),
+      ('تعداد فاکتور امروز', '${d['today_sales_count'] ?? 0}', Icons.receipt),
+      ('تعداد کالا', '${d['active_products'] ?? 0}', Icons.inventory),
+      ('مشتریان', '${d['customers'] ?? 0}', Icons.people),
+      ('مطالبات از مشتریان', rial(d['customer_receivables_rial']), Icons.account_balance_wallet),
+      ('بدهی به تأمین‌کنندگان', rial(d['supplier_payables_rial']), Icons.payments),
+      ('کالاهای ناموجود', '${d['out_of_stock_products'] ?? 0}', Icons.warning_amber),
+    ];
+    return RefreshIndicator(onRefresh: refreshAll, child: ListView(padding: const EdgeInsets.all(12), children: [
+      GridView.builder(shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), itemCount: cards.length, gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 1.45, crossAxisSpacing: 10, mainAxisSpacing: 10), itemBuilder: (_, i) {
+        final c = cards[i];
+        return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Icon(c.$3, color: Theme.of(context).colorScheme.primary),
+          Text(c.$1, style: const TextStyle(fontSize: 12)),
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: Text(c.$2, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+        ])));
+      }),
+    ]));
+  }
+
+  Widget _products() => _genericList('/api/v1/products', (m) => [
+    m['name'] ?? '', '${m['stock'] ?? 0} ${m['unit'] ?? ''}',
+    'عمده: ${rial(m['wholesale_price'])}', 'خرده: ${rial(m['sell_price'])}'
+  ]);
+  Widget _customers() => _genericList('/api/v1/customers', (m) => [
+    m['name'] ?? '', m['phone'] ?? '', 'مانده: ${rial(m['balance'])}'
+  ]);
+  Widget _sales() => _genericList('/api/v1/sales', (m) => [
+    'فاکتور شماره ${m['id']}', m['customer_name'] ?? '',
+    'مبلغ: ${rial(m['total'])}', 'باقی‌مانده: ${rial(m['remaining'])}', m['created_at'] ?? ''
+  ]);
+
+  Widget _genericList(String path, List<String> Function(Map<String, dynamic>) fields) {
+    final items = listAt(path);
+    if (items.isEmpty) return _empty('اطلاعاتی برای نمایش وجود ندارد یا هنوز دریافت نشده است.');
+    return RefreshIndicator(onRefresh: refreshAll, child: ListView.separated(
+      padding: const EdgeInsets.all(12), itemCount: items.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final m = Map<String, dynamic>.from(items[i] as Map);
+        final lines = fields(m);
+        return ListTile(title: Text(lines.first, style: const TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(lines.skip(1).where((s) => s.isNotEmpty).join('\n')), isThreeLine: lines.length > 2);
+      },
+    ));
+  }
+
+  Widget _empty(String message) => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(message, textAlign: TextAlign.center)));
+}
+), '');
+      final nextToken = data['token'] as String;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('server', nextUrl);
+      await prefs.setString('token', nextToken);
+      baseUrl = nextUrl;
+      token = nextToken;
+      timer?.cancel();
+      if (mounted) setState(() { error = ''; });
+      await refreshAll();
+      timer = Timer.periodic(const Duration(hours: 1), (_) => refreshAll());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('کد اتصال ذخیره شد؛ دریافت اطلاعات آغاز شد.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('کد اتصال معتبر نیست: $e')),
+        );
+      }
+    }
+  }
+
   String rial(dynamic value) {
     final n = (value is num ? value : num.tryParse('$value') ?? 0).round();
     final s = n.abs().toString();
@@ -144,6 +297,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final pages = [_dashboard(), _products(), _customers(), _sales()];
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       appBar: AppBar(title: const Text('Hesab.Dar'), actions: [
+        IconButton(onPressed: scanAndPair, tooltip: 'اتصال با QR Code', icon: const Icon(Icons.qr_code_scanner)),
         IconButton(onPressed: loading ? null : refreshAll, icon: loading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync)),
         IconButton(onPressed: openSettings, icon: const Icon(Icons.settings)),
       ]),
