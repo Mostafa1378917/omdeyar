@@ -878,8 +878,10 @@ class Omdeyar(QMainWindow):
     def load_product_units(self, combo, product_id):
         combo.blockSignals(True)
         combo.clear()
+        base_row = self.db.rows("SELECT unit FROM products WHERE id=?", (product_id,)) if product_id is not None else []
+        base_unit = base_row[0][0] if base_row else "واحد پایه"
         for unit_name, conversion in self.product_unit_choices(product_id):
-            label = unit_name if conversion == 1 else f"{unit_name} (معادل {quantity_text(conversion)} واحد پایه)"
+            label = unit_name if conversion == 1 else f"{unit_name} (معادل {quantity_text(conversion)} {base_unit})"
             combo.addItem(label, conversion)
         combo.blockSignals(False)
 
@@ -909,8 +911,10 @@ class Omdeyar(QMainWindow):
         combo = self.purchase_unit_combo
         combo.blockSignals(True)
         combo.clear()
+        base_row = self.db.rows("SELECT unit FROM products WHERE id=?", (product_id,)) if product_id is not None else []
+        base_unit = base_row[0][0] if base_row else "واحد پایه"
         for unit_name, conversion in self.product_unit_choices(product_id):
-            label = unit_name if conversion == 1 else f"{unit_name} (معادل {quantity_text(conversion)} واحد پایه)"
+            label = unit_name if conversion == 1 else f"{unit_name} (معادل {quantity_text(conversion)} {base_unit})"
             combo.addItem(label, conversion)
         if combo.count() == 0:
             combo.addItem("واحد خرید تعریف نشده", None)
