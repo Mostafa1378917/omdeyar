@@ -513,6 +513,9 @@ class Omdeyar(QMainWindow):
         v = d.data()
         if not v["name"] or (v["alt_unit"] and v["alt_factor"] <= 0):
             QMessageBox.warning(self, "اطلاعات نامعتبر", "نام کالا و ضریب تبدیل واحد دوم را بررسی کنید."); return
+        duplicate_name = self.db.rows("SELECT id FROM products WHERE name=? COLLATE NOCASE AND id<>?", (v["name"], product_id))
+        if duplicate_name:
+            QMessageBox.warning(self, "نام تکراری", "کالای دیگری با این نام وجود دارد."); return
         duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND id<>?", (v["barcode"], product_id)) if v["barcode"] else []
         if duplicate:
             QMessageBox.warning(self, "بارکد تکراری", f"این بارکد متعلق به کالای «{duplicate[0][1]}» است."); return
@@ -674,7 +677,7 @@ class Omdeyar(QMainWindow):
     def load_purchase_units(self, product_id):
         combo = self.purchase_unit_combo
         combo.blockSignals(True); combo.clear()
-        allowed = {"کیلو": "کیلوگرم", "کیلوگرم": "کیلوگرم", "عدد": "عدد", "کارتن": "کارتن"}
+        allowed = {"کیلو": "کیلوگرم", "کیلوگرم": "کیلوگرم", "عدد": "عدد", "تعداد": "عدد", "کارتن": "کارتن"}
         if product_id is not None:
             row = self.db.rows("SELECT unit,alt_unit,alt_factor FROM products WHERE id=?", (product_id,))
             if row:
@@ -804,7 +807,7 @@ class Omdeyar(QMainWindow):
         self.sale_barcode_input.clear()
         if not barcode:
             return
-        matches = self.db.rows("SELECT id FROM products WHERE barcode=?", (barcode,))
+        matches = self.db.rows("SELECT id FROM products WHERE barcode=? AND is_active=1", (barcode,))
         if not matches:
             QMessageBox.information(self, "بارکد ناشناخته", f"کالایی با بارکد «{barcode}» ثبت نشده است.")
             self.sale_barcode_input.setFocus()
@@ -1125,7 +1128,7 @@ class Omdeyar(QMainWindow):
             self.sale_customer.setCurrentIndex(customer_index if customer_index >= 0 else 0)
             self.sale_customer.blockSignals(False)
             self.refresh_sale_cart()
-        products = self.db.rows("SELECT COUNT(*) FROM products")[0][0]
+        products = self.db.rows("SELECT COUNT(*) FROM products WHERE is_active=1")[0][0]
         customers = self.db.rows("SELECT COUNT(*) FROM customers")[0][0]
         today = datetime.now().strftime("%Y-%m-%d")
         daily = self.db.rows("SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at LIKE ?",(today+"%",))[0][0]
