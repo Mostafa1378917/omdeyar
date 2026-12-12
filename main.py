@@ -253,31 +253,37 @@ class Omdeyar(QMainWindow):
         self.db = Database()
         self.settings = SETTINGS
         self.setWindowTitle("عمده‌یار | مدیریت فروشگاه")
-        self.resize(1180, 760)
+        self.resize(1280, 820)
+        self.setMinimumSize(980, 680)
         icon_path = Path(__file__).with_name("omdeyar.ico")
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
         self.setLayoutDirection(Qt.RightToLeft)
         self.setStyleSheet("""
-            QWidget { font-family: Tahoma; font-size: 9pt; color: #26352d; }
-            QMainWindow, QWidget { background: #f3f6f4; }
-            QTabWidget::pane { border: 1px solid #dce5df; background: #ffffff; border-radius: 8px; top: -1px; }
-            QTabBar::tab { background: #e8eeea; color: #40594a; padding: 8px 14px; margin: 2px; border-radius: 6px; min-width: 72px; }
-            QTabBar::tab:selected { background: #176b45; color: #ffffff; font-weight: bold; }
-            QTabBar::tab:hover:!selected { background: #dce8e0; }
-            QPushButton { background: #176b45; color: white; border: 0; padding: 5px 9px; border-radius: 5px; font-weight: 600; min-height: 23px; }
+            QWidget { font-family: Tahoma; font-size: 9pt; color: #24352c; }
+            QMainWindow, QWidget { background: #f4f7f5; }
+            QTabWidget::pane { border: 1px solid #dce6df; background: #ffffff; border-radius: 10px; top: -1px; }
+            QTabBar::tab { background: #e9efeb; color: #456052; padding: 10px 17px; margin: 3px 2px; border-radius: 7px; min-width: 82px; min-height: 25px; }
+            QTabBar::tab:selected { background: #155d3d; color: #ffffff; font-weight: bold; }
+            QTabBar::tab:hover:!selected { background: #dce9e1; color: #174b33; }
+            QPushButton { background: #176b45; color: white; border: 0; padding: 7px 12px; border-radius: 7px; font-weight: 600; min-height: 25px; }
             QPushButton:hover { background: #105437; }
             QPushButton:pressed { background: #0c422c; }
-            QPushButton:disabled { background: #b8c5bd; color: #edf1ee; }
-            QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: #ffffff; padding: 4px 7px; border: 1px solid #cbd8d0; border-radius: 5px; min-height: 22px; selection-background-color: #176b45; }
+            QPushButton:disabled { background: #c3cec7; color: #f5f7f5; }
+            QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: #ffffff; padding: 6px 9px; border: 1px solid #cbd8d0; border-radius: 7px; min-height: 25px; selection-background-color: #176b45; }
             QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus, QComboBox:focus { border: 1px solid #25865b; }
-            QTableWidget { background: white; alternate-background-color: #f6f9f7; gridline-color: #e8eeea; border: 1px solid #dce5df; border-radius: 7px; selection-background-color: #dceee3; selection-color: #173c2a; }
-            QHeaderView::section { background: #e8efea; color: #355342; padding: 6px 5px; border: 0; font-weight: bold; }
-            QTableWidget::item { padding: 3px; }
-            QGroupBox { background: white; border: 1px solid #dce5df; border-radius: 7px; margin-top: 10px; padding: 9px; font-weight: bold; }
-            QGroupBox::title { subcontrol-origin: margin; right: 10px; padding: 0 5px; }
-            QCheckBox { spacing: 5px; }
-            QToolTip { background: #263c30; color: white; border: 0; padding: 5px; }
+            QTableWidget { background: white; alternate-background-color: #f7faf8; gridline-color: #edf1ee; border: 1px solid #dce5df; border-radius: 8px; selection-background-color: #dceee3; selection-color: #173c2a; }
+            QHeaderView::section { background: #edf3ef; color: #355342; padding: 8px 6px; border: 0; font-weight: bold; }
+            QTableWidget::item { padding: 5px; }
+            QGroupBox { background: white; border: 1px solid #dce5df; border-radius: 9px; margin-top: 10px; padding: 10px; font-weight: bold; }
+            QGroupBox::title { subcontrol-origin: margin; right: 12px; padding: 0 6px; }
+            QGroupBox#metricCard { background: #ffffff; border: 1px solid #e0e9e3; border-radius: 12px; padding: 14px; }
+            QGroupBox#welcomeCard { background: #eaf3ed; border: 1px solid #d9e8dd; border-radius: 12px; padding: 14px; }
+            QLabel#metricTitle { color: #6a7e72; font-size: 9pt; font-weight: normal; }
+            QLabel#metricValue { color: #155d3d; font-size: 19pt; font-weight: bold; }
+            QLabel#pageHeading { color: #174f36; font-size: 18pt; font-weight: bold; padding: 10px 8px; }
+            QCheckBox { spacing: 6px; }
+            QToolTip { background: #263c30; color: white; border: 0; padding: 6px; }
         """)
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -300,7 +306,7 @@ class Omdeyar(QMainWindow):
         page = QWidget()
         layout = QVBoxLayout(page)
         heading = QLabel(title)
-        heading.setStyleSheet("font-size: 19pt; font-weight: bold; color: #176b3a; padding: 10px;")
+        heading.setObjectName("pageHeading")
         layout.addWidget(heading)
         tab_icons = {
             "داشبورد": QStyle.SP_ComputerIcon,
@@ -343,14 +349,46 @@ class Omdeyar(QMainWindow):
 
     def build_dashboard(self):
         page, layout = self.page("داشبورد")
-        self.summary = QLabel()
-        self.summary.setStyleSheet("font-size: 14pt; background: white; padding: 25px; border-radius: 10px;")
-        layout.addWidget(self.summary)
-        self.storage_hint = QLabel(f"ذخیره‌سازی محلی فعال است  •  {DB_PATH}")
+
+        welcome = QGroupBox()
+        welcome.setObjectName("welcomeCard")
+        welcome_layout = QVBoxLayout(welcome)
+        welcome_title = QLabel("مرکز کنترل فروشگاه")
+        welcome_title.setStyleSheet("font-size: 16pt; font-weight: bold; color: #174f36;")
+        welcome_subtitle = QLabel("نمای کلی موجودی، مشتریان و عملکرد فروش روز جاری")
+        welcome_subtitle.setStyleSheet("font-size: 9pt; color: #60766a;")
+        welcome_layout.addWidget(welcome_title)
+        welcome_layout.addWidget(welcome_subtitle)
+        layout.addWidget(welcome)
+
+        metrics = QHBoxLayout()
+        metrics.setSpacing(12)
+        def add_metric(title, key):
+            card = QGroupBox()
+            card.setObjectName("metricCard")
+            card_layout = QVBoxLayout(card)
+            caption = QLabel(title)
+            caption.setObjectName("metricTitle")
+            value = QLabel("—")
+            value.setObjectName("metricValue")
+            card_layout.addWidget(caption)
+            card_layout.addWidget(value)
+            metrics.addWidget(card)
+            setattr(self, key, value)
+
+        add_metric("کالاهای فعال", "dashboard_products_value")
+        add_metric("تعداد مشتریان", "dashboard_customers_value")
+        add_metric("فروش امروز (ریال)", "dashboard_sales_value")
+        layout.addLayout(metrics)
+
+        storage_card = QGroupBox("وضعیت ذخیره‌سازی")
+        storage_layout = QVBoxLayout(storage_card)
+        self.storage_hint = QLabel(f"اطلاعات به‌صورت محلی روی همین رایانه ذخیره می‌شود  •  {DB_PATH}")
         self.storage_hint.setToolTip(str(DB_PATH))
-        self.storage_hint.setStyleSheet("font-size: 8pt; color: #789080; padding: 3px 8px;")
-        self.storage_hint.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self.storage_hint)
+        self.storage_hint.setStyleSheet("font-size: 8pt; color: #718477; padding: 4px;")
+        self.storage_hint.setWordWrap(True)
+        storage_layout.addWidget(self.storage_hint)
+        layout.addWidget(storage_card)
         layout.addStretch()
 
     def build_products(self):
@@ -1097,7 +1135,7 @@ class Omdeyar(QMainWindow):
         self.sale_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
             "quantity": quantity, "unit_price": unit_price,
-            "base_quantity": float(base_quantity), "factor": factor,
+            "base_quantity": base_quantity, "factor": factor,
             "price_level": self.sale_price_level.currentData() or "retail"
         })
         self.refresh_sale_cart()
@@ -1329,7 +1367,7 @@ class Omdeyar(QMainWindow):
                 if factor_value is None:
                     self.purchase_unit_cost.setValue(0)
                 else:
-                    self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0] * float(factor_value))
+                    self.purchase_unit_cost.setValue(unit_price_for_conversion(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0], factor_value))
             current_supplier = self.purchase_supplier.currentData()
             self.purchase_supplier.blockSignals(True)
             self.purchase_supplier.clear()
@@ -1364,7 +1402,9 @@ class Omdeyar(QMainWindow):
         customers = self.db.rows("SELECT COUNT(*) FROM customers")[0][0]
         today = datetime.now().strftime("%Y-%m-%d")
         daily = self.db.rows("SELECT COALESCE(SUM(total),0) FROM sales WHERE created_at LIKE ?",(today+"%",))[0][0]
-        self.summary.setText(f"تعداد کالاها: {products}\nتعداد مشتریان: {customers}\nفروش امروز: {money(daily)} ریال")
+        self.dashboard_products_value.setText(f"{products:,}")
+        self.dashboard_customers_value.setText(f"{customers:,}")
+        self.dashboard_sales_value.setText(money(daily))
         self.storage_hint.setText(f"ذخیره‌سازی محلی فعال است  •  {DB_PATH}")
 
     def save_backup_settings(self):
