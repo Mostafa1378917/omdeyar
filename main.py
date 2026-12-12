@@ -1260,7 +1260,7 @@ class Omdeyar(QMainWindow):
         pid, supplier, phone, total, paid, created = purchase[0]
         items = self.db.rows("""SELECT pr.name,pi.display_unit,pi.quantity,pi.unit_cost,pi.quantity*pi.unit_cost
                                 FROM purchase_items pi JOIN products pr ON pr.id=pi.product_id WHERE pi.purchase_id=?""", (purchase_id,))
-        rows = "".join(f"<tr><td>{name}</td><td>{qty:g} {unit}</td><td>{money(cost)}</td><td>{money(line_total)}</td></tr>" for name,unit,qty,cost,line_total in items)
+        rows = "".join(f"<tr><td>{name}</td><td>{qty:g} {unit}</td><td>{money(cost)}</td><td>{money(line_amount(qty, cost))}</td></tr>" for name,unit,qty,cost,line_total in items)
         return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
         <h2 style="text-align:center;color:#21864b">{self.settings.value("store/name", "فروشگاه")}</h2><h3 style="text-align:center">فاکتور خرید شماره {pid}</h3>
         <p>تاریخ: {created}<br>تأمین‌کننده: {supplier}<br>تلفن: {phone}</p>
@@ -1276,7 +1276,7 @@ class Omdeyar(QMainWindow):
                                        CASE WHEN si.display_unit<>'' THEN si.display_unit ELSE p.unit END,
                                        si.quantity,si.unit_price,si.quantity*si.unit_price
                                 FROM sale_items si JOIN products p ON p.id=si.product_id WHERE si.sale_id=?""", (sale_id,))
-        rows = "".join(f"<tr><td>{n}</td><td>{q:g} {u}</td><td>{money(p)}</td><td>{money(t)}</td></tr>" for n,u,q,p,t in items)
+        rows = "".join(f"<tr><td>{n}</td><td>{q:g} {u}</td><td>{money(p)}</td><td>{money(line_amount(q, p))}</td></tr>" for n,u,q,p,t in items)
         return f"""<html><meta charset="utf-8"><body dir="rtl" style="font-family:Tahoma;text-align:right">
         <h2 style="text-align:center;color:#21864b">{self.settings.value("store/name", "فروشگاه")}</h2><h3 style="text-align:center">فاکتور فروش شماره {sid}</h3>
         <p>تاریخ: {created}<br>مشتری: {customer}<br>تلفن: {phone}</p>
