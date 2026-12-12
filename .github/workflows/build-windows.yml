@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "main.py"
+      - "mobile_api.py"
       - "calculations.py"
       - "tests/**"
       - "requirements.txt"
