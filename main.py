@@ -324,27 +324,42 @@ class Omdeyar(QMainWindow):
 
     def build_help(self):
         page, layout = self.page("راهنمای استفاده از عمده‌یار")
+        layout.setContentsMargins(14, 8, 14, 12)
+        layout.setSpacing(5)
+
         sections = [
-            ("حرکت با کیبورد", "در تمام فرم‌ها با Tab به فیلد بعدی و با Shift + Tab به فیلد قبلی بروید. در پنجره‌های ثبت و ویرایش، Enter نیز شما را به فیلد بعدی می‌برد؛ در آخرین فیلد به دکمه ذخیره می‌رسید. برای انتخاب گزینه‌های فهرست باز، ابتدا با کلیدهای جهت‌دار انتخاب کنید."),
-            ("۱. کالاها و انبار", "ابتدا کالا را تعریف کنید: نام، واحد پایه، در صورت نیاز واحد دوم و ضریب تبدیل، قیمت خرید، قیمت خرده‌فروشی و قیمت عمده‌فروشی. موجودی از ثبت خرید افزایش پیدا می‌کند. برای تغییر مشخصات از «ویرایش کالای انتخاب‌شده» و برای حذف موقت یا بازیابی از دکمه مربوط استفاده کنید."),
-            ("۲. ثبت خرید", "در تب ثبت خرید، تأمین‌کننده و کالا را انتخاب کنید، واحد خرید و مقدار را وارد کنید و قیمت خرید هر واحد را بررسی کنید. با افزودن کالا می‌توانید چند قلم را در یک فاکتور ثبت کنید. خرید نقدی یا نسیه را مشخص و در پایان ثبت کنید. موجودی انبار پس از ثبت موفق افزایش می‌یابد."),
-            ("۳. ثبت فروش و فاکتور", "در تب صدور فاکتور، مشتری، کالا، واحد فروش، مقدار و قیمت واحد را وارد کنید. نوع قیمت خرده یا عمده را کنترل کنید و اقلام را به سبد اضافه کنید. پس از بررسی جمع کل و مبلغ پرداختی، فاکتور را ثبت کنید. برای چاپ یا مشاهده فاکتورهای قبلی به تاریخچه فروش بروید."),
-            ("۴. مشتریان و تأمین‌کنندگان", "اطلاعات مشتریان و تأمین‌کنندگان را ثبت و مانده حساب آن‌ها را پیگیری کنید. خرید و فروش نسیه، مانده حساب را افزایش می‌دهد. برای ثبت دریافت از مشتری یا پرداخت به تأمین‌کننده از بخش «دریافت و پرداخت» استفاده کنید."),
-            ("۵. دریافت و پرداخت", "نوع طرف حساب را انتخاب کنید، شخص موردنظر و مبلغ را وارد کنید و در صورت نیاز شرح بنویسید. پیش از ثبت، مبلغ و مانده را بررسی کنید. در نسخه فعلی پرداخت بیشتر از مانده بدهی مجاز نیست."),
-            ("۶. واحدهای وزنی", "موجودی کالا بر مبنای واحد پایه نگهداری می‌شود. برای مثال اگر واحد پایه کیلوگرم و واحد دوم گرم باشد، ضریب تبدیل گرم به کیلوگرم ۰٫۰۰۱ است؛ بنابراین ۵۰۰ گرم برابر ۰٫۵ کیلوگرم می‌شود. تبدیل‌های گرم/کیلوگرم و تن/کیلوگرم به‌صورت خودکار تنظیم می‌شوند؛ سایر واحدها را با دقت تعریف کنید."),
-            ("۷. پشتیبان‌گیری و تنظیمات", "اطلاعات به‌صورت محلی روی همین رایانه ذخیره می‌شود. تنظیمات ایمیل پشتیبان‌گیری را فقط در صورت داشتن اطلاعات صحیح سرویس ایمیل فعال کنید. تا زمانی که نسخه پشتیبان را در محل دیگری نگه نداشته‌اید، حذف یا خرابی رایانه می‌تواند باعث از دست رفتن اطلاعات شود."),
-            ("نکته مهم", "این نسخه ابزار مدیریت فروش، خرید، موجودی و مانده حساب است؛ هنوز جایگزین کامل نرم‌افزار حسابداری رسمی، دفتر صندوق و بانک، یا سامانه مالیاتی نیست. پیش از استفاده روزمره، با چند فاکتور آزمایشی و نسخه پشتیبان از صحت اطلاعات مطمئن شوید.")
+            ("شروع سریع", [
+                ("۱. تعریف کالا", "از «کالاها و انبار» کالا را ثبت کنید. نوع کالا را عددی یا وزنی انتخاب کنید؛ واحد پایه، قیمت خرید، قیمت خرده و قیمت عمده را وارد کنید. موجودی اولیه فقط هنگام شروع کار ثبت می‌شود و موجودی‌های بعدی از طریق خرید افزایش می‌یابد."),
+                ("۲. ثبت خرید", "در «ثبت خرید»، تأمین‌کننده و کالا را انتخاب کنید، واحد و مقدار خرید را وارد کنید و قیمت واحد را کنترل کنید. چند قلم را به سبد اضافه کنید؛ سپس مبلغ پرداختی را وارد و خرید را ثبت کنید. موجودی پس از ثبت موفق افزایش پیدا می‌کند."),
+                ("۳. صدور فاکتور فروش", "در «صدور فاکتور»، کالا، نوع قیمت، واحد فروش و مقدار را انتخاب کنید. قیمت واحد و جمع هر قلم را بررسی و کالاها را به فاکتور اضافه کنید. در پایان مبلغ دریافتی را وارد و فاکتور را ثبت کنید. برای مشاهده یا چاپ، به «تاریخچه فروش» بروید.")
+            ]),
+            ("مدیریت حساب و موجودی", [
+                ("۴. مشتری و تأمین‌کننده", "اطلاعات طرف‌حساب‌ها را ثبت کنید. فروش یا خرید نسیه، مانده حساب را به‌روزرسانی می‌کند. دریافت از مشتری و پرداخت به تأمین‌کننده را فقط از بخش «دریافت و پرداخت» ثبت کنید."),
+                ("۵. واحدها و بسته‌بندی", "موجودی همیشه با واحد پایه نگهداری می‌شود. برای کالای وزنی، مثلاً ۵۰۰ گرم با ضریب ۰٫۰۰۱ برابر ۰٫۵ کیلوگرم است. تعداد واحد در بسته و تعداد بسته در کارتن را فقط در صورت نیاز تعریف کنید؛ ضریب بسته و کارتن را برنامه از همین دو مقدار محاسبه می‌کند."),
+                ("۶. اصلاح کالا", "برای تغییر مشخصات، کالا را انتخاب و «ویرایش کالای انتخاب‌شده» را بزنید. حذف کالا به‌صورت غیرفعال‌سازی است تا سوابق قبلی از بین نرود؛ از گزینه نمایش کالاهای حذف‌شده برای بازیابی استفاده کنید.")
+            ]),
+            ("تنظیمات و نکات مهم", [
+                ("۷. پشتیبان‌گیری", "اطلاعات به‌صورت محلی در پوشه Documents/Omdeyar ذخیره می‌شود. از تنظیمات می‌توانید نسخه پشتیبان را روی رایانه ذخیره یا ارسال ایمیلی را فعال کنید. پشتیبان زمان‌بندی‌شده فقط هنگام باز بودن برنامه اجرا می‌شود. فایل پشتیبان را در محل دیگری هم نگه دارید."),
+                ("میانبرهای صفحه‌کلید", "با Tab به فیلد بعدی و با Shift + Tab به فیلد قبلی بروید. در فرم‌های ثبت، Enter نیز به فیلد بعدی می‌رود. برای انتخاب گزینه‌های فهرست باز از کلیدهای جهت‌دار استفاده کنید."),
+                ("محدودیت نسخه", "عمده‌یار ابزار مدیریت فروش، خرید، موجودی و مانده حساب است؛ هنوز جایگزین کامل نرم‌افزار حسابداری رسمی، دفتر صندوق و بانک یا سامانه مالیاتی نیست. پیش از استفاده واقعی، صحت اطلاعات و نسخه‌های پشتیبان را کنترل کنید.")
+            ])
         ]
-        for heading, body in sections:
-            title = QLabel(heading)
-            title.setStyleSheet("font-size: 11pt; font-weight: bold; color: #176b45; padding: 8px 4px 2px;")
-            title.setWordWrap(True)
-            description = QLabel(body)
-            description.setWordWrap(True)
-            description.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            description.setStyleSheet("background: white; border: 1px solid #e1e9e4; border-radius: 6px; padding: 9px; color: #405348;")
-            layout.addWidget(title)
-            layout.addWidget(description)
+
+        for group_title, entries in sections:
+            group = QGroupBox(group_title)
+            group_layout = QVBoxLayout(group)
+            group_layout.setContentsMargins(10, 8, 10, 8)
+            group_layout.setSpacing(5)
+            for title_text, body in entries:
+                title = QLabel(title_text)
+                title.setStyleSheet("font-size: 10pt; font-weight: bold; color: #176b45; padding: 3px 2px 0;")
+                description = QLabel(body)
+                description.setWordWrap(True)
+                description.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                description.setStyleSheet("background: white; border: 1px solid #e1e9e4; border-radius: 6px; padding: 7px 9px; color: #405348;")
+                group_layout.addWidget(title)
+                group_layout.addWidget(description)
+            layout.addWidget(group)
         layout.addStretch()
 
     def build_dashboard(self):
@@ -542,7 +557,12 @@ class Omdeyar(QMainWindow):
         self.sales_tabs = QTabWidget(); layout.addWidget(self.sales_tabs)
         entry_page = QWidget(); entry_layout = QVBoxLayout(entry_page); self.sales_tabs.addTab(entry_page, self.style().standardIcon(QStyle.SP_FileIcon), "صدور فاکتور")
         history_page = QWidget(); history_layout = QVBoxLayout(history_page); self.sales_tabs.addTab(history_page, self.style().standardIcon(QStyle.SP_FileDialogDetailedView), "تاریخچه فروش")
+        entry_layout.setContentsMargins(8, 5, 8, 7)
+        entry_layout.setSpacing(5)
         form = QFormLayout()
+        form.setContentsMargins(6, 3, 6, 3)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(3)
         self.sale_cart = []
         self.sale_product = QComboBox()
         setup_searchable_combo(self.sale_product)
@@ -562,7 +582,7 @@ class Omdeyar(QMainWindow):
         self.sale_unit_price = GroupedDoubleSpinBox()
         configure_money_spin(self.sale_unit_price, 0)
         self.sale_total_label = QLabel("۰ ریال")
-        self.sale_total_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 10px; border-radius: 7px;")
+        self.sale_total_label.setStyleSheet("font-size: 13pt; font-weight: bold; color: #168044; background: #e8f5eb; padding: 6px 8px; border-radius: 7px;")
         self.sale_paid = GroupedDoubleSpinBox()
         configure_money_spin(self.sale_paid, 0)
         form.addRow("اسکن بارکد:", self.sale_barcode_input)
@@ -575,19 +595,25 @@ class Omdeyar(QMainWindow):
         entry_layout.addLayout(form)
 
         cart_bar = QHBoxLayout()
+        cart_bar.setContentsMargins(2, 0, 2, 0)
+        cart_bar.setSpacing(5)
         add_item = QPushButton("افزودن کالا به فاکتور")
         add_item.setIcon(self.style().standardIcon(QStyle.SP_DialogApplyButton))
         remove_item = QPushButton("حذف قلم انتخاب‌شده")
         remove_item.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon))
         add_item.clicked.connect(self.add_sale_item)
         remove_item.clicked.connect(self.remove_sale_item)
+        for action_button in (add_item, remove_item):
+            action_button.setMinimumHeight(27)
+            action_button.setStyleSheet("padding: 4px 8px; font-size: 8pt;")
         cart_bar.addWidget(add_item); cart_bar.addWidget(remove_item); cart_bar.addStretch()
         entry_layout.addLayout(cart_bar)
 
         self.sale_cart_table = QTableWidget(0, 5)
         self.sale_cart_table.setHorizontalHeaderLabels(["کد کالا", "نام کالا", "تعداد", "قیمت واحد (ریال)", "جمع (ریال)"])
         self.prepare_table(self.sale_cart_table)
-        entry_layout.addWidget(self.sale_cart_table)
+        self.sale_cart_table.setMinimumHeight(190)
+        entry_layout.addWidget(self.sale_cart_table, 1)
         form.addRow("جمع کل فاکتور:", self.sale_total_label)
         form.addRow("مبلغ دریافت‌شده (ریال):", self.sale_paid)
         self.sale_total = 0
