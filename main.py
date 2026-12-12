@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QDialog,
     QFormLayout, QLineEdit, QComboBox, QDoubleSpinBox, QMessageBox,
-    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter
+    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter, QStyle
 )
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
@@ -238,7 +238,7 @@ class Omdeyar(QMainWindow):
             QTabBar::tab { background: #e8eeea; color: #40594a; padding: 8px 14px; margin: 2px; border-radius: 6px; min-width: 72px; }
             QTabBar::tab:selected { background: #176b45; color: #ffffff; font-weight: bold; }
             QTabBar::tab:hover:!selected { background: #dce8e0; }
-            QPushButton { background: #176b45; color: white; border: 0; padding: 6px 10px; border-radius: 5px; font-weight: 600; min-height: 25px; }
+            QPushButton { background: #176b45; color: white; border: 0; padding: 5px 9px; border-radius: 5px; font-weight: 600; min-height: 23px; }
             QPushButton:hover { background: #105437; }
             QPushButton:pressed { background: #0c422c; }
             QPushButton:disabled { background: #b8c5bd; color: #edf1ee; }
@@ -274,7 +274,17 @@ class Omdeyar(QMainWindow):
         heading = QLabel(title)
         heading.setStyleSheet("font-size: 19pt; font-weight: bold; color: #176b3a; padding: 10px;")
         layout.addWidget(heading)
-        self.tabs.addTab(page, title)
+        tab_icons = {
+            "داشبورد": QStyle.SP_ComputerIcon,
+            "کالاها و انبار": QStyle.SP_DirIcon,
+            "مشتریان": QStyle.SP_FileDialogInfoView,
+            "تأمین‌کنندگان": QStyle.SP_DriveNetIcon,
+            "دریافت و پرداخت": QStyle.SP_DialogApplyButton,
+            "فروش و فاکتورها": QStyle.SP_FileIcon,
+            "تنظیمات": QStyle.SP_FileDialogDetailedView,
+        }
+        icon = self.style().standardIcon(tab_icons.get(title, QStyle.SP_FileIcon))
+        self.tabs.addTab(page, icon, title)
         return page, layout
 
     def build_dashboard(self):
@@ -293,12 +303,16 @@ class Omdeyar(QMainWindow):
         page, layout = self.page("کالاها و انبار")
         self.inventory_tabs = QTabWidget(); layout.addWidget(self.inventory_tabs)
         products_page = QWidget(); products_layout = QVBoxLayout(products_page)
-        self.inventory_tabs.addTab(products_page, "کالاها و موجودی")
+        self.inventory_tabs.addTab(products_page, self.style().standardIcon(QStyle.SP_DirIcon), "کالاها و موجودی")
         bar = QHBoxLayout()
         add, refresh = QPushButton("＋ افزودن کالا"), QPushButton("به‌روزرسانی")
+        add.setIcon(self.style().standardIcon(QStyle.SP_FileDialogNewFolder))
+        refresh.setIcon(self.style().standardIcon(QStyle.SP_BrowserReload))
         add.clicked.connect(self.add_product)
         refresh.clicked.connect(self.refresh_products)
         edit, delete = QPushButton("ویرایش کالای انتخاب‌شده"), QPushButton("حذف / بازیابی کالا")
+        edit.setIcon(self.style().standardIcon(QStyle.SP_FileDialogDetailedView))
+        delete.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon))
         edit.clicked.connect(self.edit_product); delete.clicked.connect(self.delete_product)
         bar.addWidget(add); bar.addWidget(refresh); bar.addWidget(edit); bar.addWidget(delete); bar.addStretch()
         products_layout.addLayout(bar)
@@ -367,12 +381,13 @@ class Omdeyar(QMainWindow):
 
     def build_purchases(self):
         page = QWidget(); layout = QVBoxLayout(page)
-        self.inventory_tabs.addTab(page, "ثبت خرید / ورود موجودی")
+        self.inventory_tabs.addTab(page, self.style().standardIcon(QStyle.SP_FileDialogNewFolder), "ثبت خرید / ورود موجودی")
         form = QFormLayout()
         self.purchase_supplier = QComboBox()
         self.purchase_product = QComboBox()
         setup_searchable_combo(self.purchase_product)
         self.purchase_new_product = QPushButton("＋ کالای جدید")
+        self.purchase_new_product.setIcon(self.style().standardIcon(QStyle.SP_FileDialogNewFolder))
         self.purchase_new_product.setToolTip("تعریف کالا بدون خروج از صفحه ثبت خرید")
         self.purchase_new_product.clicked.connect(self.add_product_from_purchase)
         self.purchase_quantity = GroupedDoubleSpinBox()
@@ -397,8 +412,10 @@ class Omdeyar(QMainWindow):
         layout.addLayout(form)
 
         bar = QHBoxLayout()
-        add_item = QPushButton("＋ افزودن کالا به خرید")
+        add_item = QPushButton("افزودن کالا به خرید")
+        add_item.setIcon(self.style().standardIcon(QStyle.SP_DialogApplyButton))
         remove_item = QPushButton("حذف قلم انتخاب‌شده")
+        remove_item.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon))
         add_item.clicked.connect(self.add_purchase_item)
         remove_item.clicked.connect(self.remove_purchase_item)
         bar.addWidget(add_item); bar.addWidget(remove_item); bar.addStretch()
@@ -417,11 +434,12 @@ class Omdeyar(QMainWindow):
         self.purchase_supplier.currentIndexChanged.connect(self.update_purchase_total)
         buttons = QHBoxLayout()
         save = QPushButton("ثبت خرید و افزایش موجودی")
+        save.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
         save.clicked.connect(self.record_purchase)
         buttons.addWidget(save); buttons.addStretch()
         layout.addLayout(buttons)
         history_page = QWidget(); history_layout = QVBoxLayout(history_page)
-        self.inventory_tabs.addTab(history_page, "تاریخچه خرید")
+        self.inventory_tabs.addTab(history_page, self.style().standardIcon(QStyle.SP_FileDialogDetailedView), "تاریخچه خرید")
         self.purchases_table = QTableWidget(0, 7)
         self.purchases_table.setHorizontalHeaderLabels(["شماره", "تأمین‌کننده", "مبلغ کل", "پرداختی", "مانده", "تاریخ و ساعت", "فاکتور"])
         self.prepare_table(self.purchases_table)
@@ -430,8 +448,8 @@ class Omdeyar(QMainWindow):
     def build_sales(self):
         page, layout = self.page("فروش و فاکتورها")
         self.sales_tabs = QTabWidget(); layout.addWidget(self.sales_tabs)
-        entry_page = QWidget(); entry_layout = QVBoxLayout(entry_page); self.sales_tabs.addTab(entry_page, "صدور فاکتور")
-        history_page = QWidget(); history_layout = QVBoxLayout(history_page); self.sales_tabs.addTab(history_page, "تاریخچه فروش")
+        entry_page = QWidget(); entry_layout = QVBoxLayout(entry_page); self.sales_tabs.addTab(entry_page, self.style().standardIcon(QStyle.SP_FileIcon), "صدور فاکتور")
+        history_page = QWidget(); history_layout = QVBoxLayout(history_page); self.sales_tabs.addTab(history_page, self.style().standardIcon(QStyle.SP_FileDialogDetailedView), "تاریخچه فروش")
         form = QFormLayout()
         self.sale_cart = []
         self.sale_product = QComboBox()
@@ -465,8 +483,10 @@ class Omdeyar(QMainWindow):
         entry_layout.addLayout(form)
 
         cart_bar = QHBoxLayout()
-        add_item = QPushButton("＋ افزودن کالا به فاکتور")
+        add_item = QPushButton("افزودن کالا به فاکتور")
+        add_item.setIcon(self.style().standardIcon(QStyle.SP_DialogApplyButton))
         remove_item = QPushButton("حذف قلم انتخاب‌شده")
+        remove_item.setIcon(self.style().standardIcon(QStyle.SP_TrashIcon))
         add_item.clicked.connect(self.add_sale_item)
         remove_item.clicked.connect(self.remove_sale_item)
         cart_bar.addWidget(add_item); cart_bar.addWidget(remove_item); cart_bar.addStretch()
@@ -488,6 +508,7 @@ class Omdeyar(QMainWindow):
 
         buttons = QHBoxLayout()
         save = QPushButton("ثبت فروش و صدور فاکتور")
+        save.setIcon(self.style().standardIcon(QStyle.SP_DialogSaveButton))
         save.clicked.connect(self.record_sale)
         buttons.addWidget(save); buttons.addStretch()
         entry_layout.addLayout(buttons)
