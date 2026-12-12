@@ -252,7 +252,7 @@ class Omdeyar(QMainWindow):
         super().__init__()
         self.db = Database()
         self.settings = SETTINGS
-        self.setWindowTitle("عمده‌یار | مدیریت فروشگاه")
+        self.setWindowTitle("Hesab.Dar | مدیریت فروشگاه")
         self.resize(1280, 820)
         self.setMinimumSize(980, 680)
         icon_path = Path(__file__).with_name("omdeyar.ico")
@@ -323,7 +323,7 @@ class Omdeyar(QMainWindow):
         return page, layout
 
     def build_help(self):
-        page, layout = self.page("راهنمای استفاده از عمده‌یار")
+        page, layout = self.page("راهنمای استفاده از Hesab.Dar")
         layout.setContentsMargins(14, 8, 14, 12)
         layout.setSpacing(5)
 
@@ -339,9 +339,9 @@ class Omdeyar(QMainWindow):
                 ("۶. اصلاح کالا", "برای تغییر مشخصات، کالا را انتخاب و «ویرایش کالای انتخاب‌شده» را بزنید. حذف کالا به‌صورت غیرفعال‌سازی است تا سوابق قبلی از بین نرود؛ از گزینه نمایش کالاهای حذف‌شده برای بازیابی استفاده کنید.")
             ]),
             ("تنظیمات و نکات مهم", [
-                ("۷. پشتیبان‌گیری", "اطلاعات به‌صورت محلی در پوشه Documents/Omdeyar ذخیره می‌شود. از تنظیمات می‌توانید نسخه پشتیبان را روی رایانه ذخیره یا ارسال ایمیلی را فعال کنید. پشتیبان زمان‌بندی‌شده فقط هنگام باز بودن برنامه اجرا می‌شود. فایل پشتیبان را در محل دیگری هم نگه دارید."),
+                ("۷. پشتیبان‌گیری", "اطلاعات Hesab.Dar برای حفظ سازگاری نصب‌های قبلی، فعلاً در پوشه Documents/Omdeyar ذخیره می‌شود. از تنظیمات می‌توانید نسخه پشتیبان را روی رایانه ذخیره یا ارسال ایمیلی را فعال کنید. پشتیبان زمان‌بندی‌شده فقط هنگام باز بودن برنامه اجرا می‌شود. فایل پشتیبان را در محل دیگری هم نگه دارید."),
                 ("میانبرهای صفحه‌کلید", "با Tab به فیلد بعدی و با Shift + Tab به فیلد قبلی بروید. در فرم‌های ثبت، Enter نیز به فیلد بعدی می‌رود. برای انتخاب گزینه‌های فهرست باز از کلیدهای جهت‌دار استفاده کنید."),
-                ("محدودیت نسخه", "عمده‌یار ابزار مدیریت فروش، خرید، موجودی و مانده حساب است؛ هنوز جایگزین کامل نرم‌افزار حسابداری رسمی، دفتر صندوق و بانک یا سامانه مالیاتی نیست. پیش از استفاده واقعی، صحت اطلاعات و نسخه‌های پشتیبان را کنترل کنید.")
+                ("محدودیت نسخه", "Hesab.Dar ابزار مدیریت فروش، خرید، موجودی و مانده حساب است؛ هنوز جایگزین کامل نرم‌افزار حسابداری رسمی، دفتر صندوق و بانک یا سامانه مالیاتی نیست. پیش از استفاده واقعی، صحت اطلاعات و نسخه‌های پشتیبان را کنترل کنید.")
             ])
         ]
 
@@ -1458,14 +1458,14 @@ class Omdeyar(QMainWindow):
         QMessageBox.information(self,"تنظیمات","تنظیمات پشتیبان‌گیری ذخیره شد.")
 
     def create_backup(self):
-        target = APP_DIR / f"omdeyar-backup-{datetime.now():%Y%m%d-%H%M%S}.db"
+        target = APP_DIR / f"hesab-dar-backup-{datetime.now():%Y%m%d-%H%M%S}.db"
         dest = sqlite3.connect(target)
         self.db.conn.backup(dest)
         dest.close()
         return target
 
     def save_local_backup(self):
-        path, _ = QFileDialog.getSaveFileName(self,"ذخیره نسخه پشتیبان",str(APP_DIR / "omdeyar-backup.db"),"Database (*.db)")
+        path, _ = QFileDialog.getSaveFileName(self,"ذخیره نسخه پشتیبان",str(APP_DIR / "hesab-dar-backup.db"),"Database (*.db)")
         if not path: return
         dest = sqlite3.connect(path)
         self.db.conn.backup(dest); dest.close()
@@ -1479,10 +1479,10 @@ class Omdeyar(QMainWindow):
         backup = self.create_backup()
         try:
             msg = EmailMessage()
-            msg["Subject"] = "نسخه پشتیبان عمده‌یار" + (" - آزمایشی" if testing else "")
+            msg["Subject"] = "نسخه پشتیبان Hesab.Dar" + (" - آزمایشی" if testing else "")
             msg["From"] = self.backup_sender.text().strip()
             msg["To"] = self.backup_receiver.text().strip()
-            msg.set_content("نسخه پشتیبان پایگاه داده عمده‌یار پیوست شده است. این فایل حاوی اطلاعات فروش و مشتریان است؛ آن را محرمانه نگه دارید.")
+            msg.set_content("نسخه پشتیبان پایگاه داده Hesab.Dar پیوست شده است. این فایل حاوی اطلاعات فروش و مشتریان است؛ آن را محرمانه نگه دارید.")
             msg.add_attachment(backup.read_bytes(), maintype="application", subtype="octet-stream", filename=backup.name)
             with smtplib.SMTP_SSL(self.backup_host.text().strip(),self.backup_port.value(),timeout=25) as server:
                 server.login(self.backup_sender.text().strip(),self.backup_password.text())
