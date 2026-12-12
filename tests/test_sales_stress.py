@@ -61,6 +61,7 @@ class SalesStressTests(unittest.TestCase):
             )
 
         self.assertEqual(db.execute("SELECT COUNT(*) FROM products").fetchone()[0], 50)
+        db.commit()
         expected_invoice_totals = []
 
         for invoice_no in range(1, 61):
