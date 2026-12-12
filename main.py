@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QDialog,
     QFormLayout, QLineEdit, QComboBox, QDoubleSpinBox, QMessageBox,
-    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog
+    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter
 )
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
@@ -36,13 +36,61 @@ def money(value):
     return f"{rial(value):,}"
 
 
+class GroupedDoubleSpinBox(QDoubleSpinBox):
+    """Numeric input with live thousands separators and trimmed fractional zeros."""
+    def textFromValue(self, value):
+        decimals = self.decimals()
+        if decimals == 0:
+            return f"{int(rial(value)):,}"
+        rendered = f"{value:,.{decimals}f}"
+        if "." in rendered:
+            rendered = rendered.rstrip("0").rstrip(".")
+        return rendered
+
+    def valueFromText(self, text):
+        cleaned = text.replace(",", "").replace("٬", "").strip()
+        try:
+            return float(cleaned or 0)
+        except ValueError:
+            return 0.0
+
+    def validate(self, text, pos):
+        cleaned = text.replace(",", "").replace("٬", "")
+        if cleaned in ("", "-", ".", "-."):
+            return (QDoubleSpinBox.Intermediate, text, pos)
+        return super().validate(cleaned, pos)
+
+    def fixup(self, text):
+        self.lineEdit().setText(self.textFromValue(self.value()))
+
+
 def configure_money_spin(widget, decimals=0):
     widget.setRange(0, 999_999_999_999_999)
     widget.setLocale(QLocale(QLocale.English, QLocale.UnitedStates))
     widget.setDecimals(decimals)
-    widget.setGroupSeparatorShown(True)
+    widget.setGroupSeparatorShown(False)
     widget.setSpecialValueText("")
     widget.setValue(0)
+
+
+def quantity_text(value, precision=4):
+    try:
+        number = Decimal(str(value))
+    except Exception:
+        return str(value)
+    rendered = f"{number:,.{precision}f}"
+    return rendered.rstrip("0").rstrip(".") if "." in rendered else rendered
+
+
+def setup_searchable_combo(combo):
+    combo.setEditable(True)
+    combo.setInsertPolicy(QComboBox.NoInsert)
+    combo.setMaxVisibleItems(12)
+    completer = QCompleter(combo.model(), combo)
+    completer.setCompletionMode(QCompleter.PopupCompletion)
+    completer.setFilterMode(Qt.MatchContains)
+    completer.setCaseSensitivity(Qt.CaseInsensitive)
+    combo.setCompleter(completer)
 
 
 class Database:
@@ -112,7 +160,7 @@ class EntryDialog(QDialog):
         form = QFormLayout()
         for key, label, kind in fields:
             if kind in ("number", "money"):
-                widget = QDoubleSpinBox()
+                widget = GroupedDoubleSpinBox()
                 configure_money_spin(widget, 4 if kind == "number" else 0)
             elif kind in ("unit", "unit_optional"):
                 widget = QComboBox()
@@ -217,6 +265,10 @@ class Omdeyar(QMainWindow):
         edit.clicked.connect(self.edit_product); delete.clicked.connect(self.delete_product)
         bar.addWidget(add); bar.addWidget(refresh); bar.addWidget(edit); bar.addWidget(delete); bar.addStretch()
         products_layout.addLayout(bar)
+        self.show_deleted_products = QCheckBox("نمایش کالاهای حذف‌شده")
+        self.show_deleted_products.setChecked(False)
+        self.show_deleted_products.stateChanged.connect(self.refresh_products)
+        bar.addWidget(self.show_deleted_products)
         self.products_table = QTableWidget(0, 8)
         self.products_table.setHorizontalHeaderLabels(["کد", "نام کالا", "بارکد", "واحد پایه", "قیمت خرید", "خرده / عمده", "موجودی", "وضعیت"])
         self.prepare_table(self.products_table)
@@ -282,6 +334,7 @@ class Omdeyar(QMainWindow):
         form = QFormLayout()
         self.purchase_supplier = QComboBox()
         self.purchase_product = QComboBox()
+        setup_searchable_combo(self.purchase_product)
         self.purchase_quantity = QDoubleSpinBox()
         self.purchase_quantity.setRange(0.001, 1_000_000)
         self.purchase_quantity.setDecimals(3)
@@ -339,6 +392,7 @@ class Omdeyar(QMainWindow):
         form = QFormLayout()
         self.sale_cart = []
         self.sale_product = QComboBox()
+        setup_searchable_combo(self.sale_product)
         self.sale_barcode_input = QLineEdit()
         self.sale_barcode_input.setPlaceholderText("اسکن بارکد کالا و فشردن خودکار Enter توسط بارکدخوان")
         self.sale_barcode_input.returnPressed.connect(self.handle_barcode_scan)
@@ -677,17 +731,14 @@ class Omdeyar(QMainWindow):
     def load_purchase_units(self, product_id):
         combo = self.purchase_unit_combo
         combo.blockSignals(True); combo.clear()
-        allowed = {"کیلو": "کیلوگرم", "کیلوگرم": "کیلوگرم", "عدد": "عدد", "تعداد": "عدد", "کارتن": "کارتن"}
         if product_id is not None:
-            row = self.db.rows("SELECT unit,alt_unit,alt_factor FROM products WHERE id=?", (product_id,))
+            row = self.db.rows("SELECT unit,alt_unit,alt_factor FROM products WHERE id=? AND is_active=1", (product_id,))
             if row:
                 base, alternate, factor = row[0]
-                base_key = (base or "").strip()
-                if base_key in allowed:
-                    combo.addItem(allowed[base_key], 1.0)
-                alt_key = (alternate or "").strip()
-                if alt_key in allowed and factor and float(factor) > 0:
-                    combo.addItem(f"{allowed[alt_key]} (معادل {float(factor):g} {base})", float(factor))
+                base = (base or "عدد").strip()
+                combo.addItem(base, 1.0)
+                if alternate and factor and float(factor) > 0 and alternate.strip() != base:
+                    combo.addItem(f"{alternate.strip()} (معادل {quantity_text(factor)} {base})", float(factor))
         if combo.count() == 0:
             combo.addItem("واحد خرید مجاز تعریف نشده", None)
         combo.blockSignals(False)
@@ -697,7 +748,7 @@ class Omdeyar(QMainWindow):
         if product_id is None:
             QMessageBox.warning(self, "خرید", "ابتدا کالا ثبت کنید.")
             return
-        row = self.db.rows("SELECT name,unit FROM products WHERE id=?", (product_id,))
+        row = self.db.rows("SELECT name,unit FROM products WHERE id=? AND is_active=1", (product_id,))
         if not row:
             return
         name, base_unit = row[0]
@@ -723,7 +774,7 @@ class Omdeyar(QMainWindow):
         for row, item in enumerate(self.purchase_cart):
             values = [
                 item["product_id"], item["name"],
-                f'{item["quantity"]:g} {item["unit"]}',
+                f'{quantity_text(item["quantity"])} {item["unit"]}',
                 money(item["unit_cost"]), money(rial(Decimal(str(item["quantity"])) * Decimal(str(item["unit_cost"]))))
             ]
             for col, value in enumerate(values):
@@ -763,7 +814,7 @@ class Omdeyar(QMainWindow):
             purchase_id = cur.lastrowid
             for item in self.purchase_cart:
                 old = cur.execute(
-                    "SELECT buy_price,stock FROM products WHERE id=?",
+                    "SELECT buy_price,stock FROM products WHERE id=? AND is_active=1",
                     (item["product_id"],)
                 ).fetchone()
                 if not old:
@@ -854,7 +905,7 @@ class Omdeyar(QMainWindow):
         if product_id is None:
             QMessageBox.warning(self, "فروش", "ابتدا کالا ثبت کنید.")
             return
-        product = self.db.rows("SELECT name,unit,stock FROM products WHERE id=?", (product_id,))
+        product = self.db.rows("SELECT name,unit,stock FROM products WHERE id=? AND is_active=1", (product_id,))
         if not product:
             return
         name, base_unit, stock = product[0]
@@ -868,7 +919,7 @@ class Omdeyar(QMainWindow):
             QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت واحد باید بیشتر از صفر باشند.")
             return
         if already_added + base_quantity > stock:
-            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی فعلی: {stock:g} {base_unit}، در سبد: {already_added:g} {base_unit}")
+            QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی فعلی: {quantity_text(stock)} {base_unit}، در سبد: {quantity_text(already_added)} {base_unit}")
             return
         self.sale_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
@@ -884,7 +935,7 @@ class Omdeyar(QMainWindow):
         for row, item in enumerate(self.sale_cart):
             values = [
                 item["product_id"], item["name"],
-                f'{item["quantity"]:g} {item["unit"]}',
+                f'{quantity_text(item["quantity"])} {item["unit"]}',
                 money(item["unit_price"]), money(rial(Decimal(str(item["quantity"])) * Decimal(str(item["unit_price"]))))
             ]
             for col, value in enumerate(values):
@@ -1035,10 +1086,13 @@ class Omdeyar(QMainWindow):
         if item: self.show_invoice(int(item.text()), print_now=False)
 
     def refresh_products(self):
-        rows = self.db.rows("SELECT id,name,barcode,unit,buy_price,sell_price,stock,wholesale_price,is_active FROM products ORDER BY id DESC")
+        if self.show_deleted_products.isChecked():
+            rows = self.db.rows("SELECT id,name,barcode,unit,buy_price,sell_price,stock,wholesale_price,is_active FROM products ORDER BY id DESC")
+        else:
+            rows = self.db.rows("SELECT id,name,barcode,unit,buy_price,sell_price,stock,wholesale_price,is_active FROM products WHERE is_active=1 ORDER BY id DESC")
         self.products_table.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            values = [r[0], r[1], r[2] or "—", r[3], money(r[4])+" ریال", money(r[5])+" / "+money(r[7])+" ریال", f"{r[6]:g} {r[3]}", "فعال" if r[8] else "حذف‌شده"]
+            values = [r[0], r[1], r[2] or "—", r[3], money(r[4])+" ریال", money(r[5])+" / "+money(r[7])+" ریال", f"{quantity_text(r[6])} {r[3]}", "فعال" if r[8] else "حذف‌شده"]
             for j, value in enumerate(values):
                 cell=QTableWidgetItem(str(value)); cell.setTextAlignment(Qt.AlignCenter); self.products_table.setItem(i,j,cell)
 
@@ -1085,7 +1139,7 @@ class Omdeyar(QMainWindow):
             self.purchase_product.blockSignals(True)
             self.purchase_product.clear()
             for pid, name, price, stock in self.db.rows("SELECT id,name,buy_price,stock FROM products WHERE is_active=1 ORDER BY name"):
-                self.purchase_product.addItem(f"{name} | خرید: {money(price)} ریال | موجودی: {stock:g}", pid)
+                self.purchase_product.addItem(f"{name} | خرید: {money(price)} ریال | موجودی: {quantity_text(stock)}", pid)
             index = self.purchase_product.findData(current_product)
             if index >= 0:
                 self.purchase_product.setCurrentIndex(index)
@@ -1112,7 +1166,7 @@ class Omdeyar(QMainWindow):
             current = self.sale_product.currentData()
             self.sale_product.blockSignals(True); self.sale_product.clear()
             for pid,name,price,stock in self.db.rows("SELECT id,name,sell_price,stock FROM products WHERE is_active=1 ORDER BY name"):
-                self.sale_product.addItem(f"{name} | {money(price)} ریال | موجودی: {stock:g}",pid)
+                self.sale_product.addItem(f"{name} | {money(price)} ریال | موجودی: {quantity_text(stock)}",pid)
             idx = self.sale_product.findData(current)
             if idx >= 0: self.sale_product.setCurrentIndex(idx)
             self.sale_product.blockSignals(False)
