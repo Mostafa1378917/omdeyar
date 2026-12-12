@@ -390,10 +390,9 @@ class Omdeyar(QMainWindow):
         self.sale_customer.currentIndexChanged.connect(self.update_sale_total)
 
         buttons = QHBoxLayout()
-        save, invoice = QPushButton("ثبت فروش و صدور فاکتور"), QPushButton("چاپ فاکتور انتخاب‌شده")
+        save = QPushButton("ثبت فروش و صدور فاکتور")
         save.clicked.connect(self.record_sale)
-        invoice.clicked.connect(self.print_selected_invoice)
-        buttons.addWidget(save); buttons.addWidget(invoice); buttons.addStretch()
+        buttons.addWidget(save); buttons.addStretch()
         entry_layout.addLayout(buttons)
         self.sales_table = QTableWidget(0, 7)
         self.sales_table.setHorizontalHeaderLabels(["شماره", "مشتری", "مبلغ کل", "دریافتی", "مانده", "تاریخ و ساعت", "فاکتور"])
@@ -657,11 +656,12 @@ class Omdeyar(QMainWindow):
 
     def on_purchase_unit_changed(self, *_):
         product_id = self.purchase_product.currentData()
-        if product_id is None:
+        factor_value = self.purchase_unit_combo.currentData()
+        if product_id is None or factor_value is None:
             self.purchase_unit_cost.setValue(0)
             return
         row = self.db.rows("SELECT buy_price FROM products WHERE id=?", (product_id,))
-        factor = float(self.purchase_unit_combo.currentData() or 1)
+        factor = float(factor_value)
         if row:
             self.purchase_unit_cost.setValue(row[0][0] * factor)
 
@@ -1090,8 +1090,11 @@ class Omdeyar(QMainWindow):
             if self.purchase_product.count():
                 selected = self.purchase_product.currentData()
                 self.load_purchase_units(selected)
-                factor = float(self.purchase_unit_combo.currentData() or 1)
-                self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0] * factor)
+                factor_value = self.purchase_unit_combo.currentData()
+                if factor_value is None:
+                    self.purchase_unit_cost.setValue(0)
+                else:
+                    self.purchase_unit_cost.setValue(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0] * float(factor_value))
             current_supplier = self.purchase_supplier.currentData()
             self.purchase_supplier.blockSignals(True)
             self.purchase_supplier.clear()
