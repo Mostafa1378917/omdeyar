@@ -933,8 +933,8 @@ class Omdeyar(QMainWindow):
         self.purchase_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
             "quantity": quantity, "unit_cost": unit_cost,
-            "base_quantity": float(convert_quantity(quantity, factor)), "factor": factor,
-            "base_unit_cost": float(Decimal(str(unit_cost)) / Decimal(str(factor)))
+            "base_quantity": convert_quantity(quantity, factor), "factor": factor,
+            "base_unit_cost": Decimal(str(unit_cost)) / Decimal(str(factor))
         })
         self.refresh_purchase_cart()
         self.purchase_quantity.setValue(1)
@@ -1087,11 +1087,11 @@ class Omdeyar(QMainWindow):
         factor = float(self.sale_unit_combo.currentData() or 1)
         display_unit = self.sale_unit_combo.currentText().split(" (معادل")[0] or base_unit
         base_quantity = convert_quantity(quantity, factor)
-        already_added = sum(x.get("base_quantity", x["quantity"]) for x in self.sale_cart if x["product_id"] == product_id)
+        already_added = sum((Decimal(str(x.get("base_quantity", x["quantity"]))) for x in self.sale_cart if x["product_id"] == product_id), Decimal("0"))
         if quantity <= 0 or unit_price <= 0:
             QMessageBox.warning(self, "مقدار نامعتبر", "تعداد و قیمت واحد باید بیشتر از صفر باشند.")
             return
-        if already_added + base_quantity > stock:
+        if already_added + base_quantity > Decimal(str(stock)):
             QMessageBox.warning(self, "موجودی ناکافی", f"موجودی {name} کافی نیست. موجودی فعلی: {quantity_text(stock)} {base_unit}، در سبد: {quantity_text(already_added)} {base_unit}")
             return
         self.sale_cart.append({
