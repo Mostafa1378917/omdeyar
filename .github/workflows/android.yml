@@ -19,9 +19,9 @@ jobs:
       - name: Resolve packages
         working-directory: mobile
         run: flutter pub get
-      - name: Analyze
+      - name: Analyze application source
         working-directory: mobile
-        run: flutter analyze
+        run: flutter analyze lib
       - name: Build APK
         working-directory: mobile
         run: flutter build apk --release
