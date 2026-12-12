@@ -193,6 +193,8 @@ class EntryDialog(QDialog):
             widget.installEventFilter(self)
             if isinstance(widget, QComboBox) and widget.isEditable():
                 widget.lineEdit().installEventFilter(self)
+            elif isinstance(widget, QDoubleSpinBox):
+                widget.lineEdit().installEventFilter(self)
             form.addRow(label, widget)
         layout.addLayout(form)
         if "unit" in self.values and "alt_unit" in self.values and "alt_factor" in self.values:
