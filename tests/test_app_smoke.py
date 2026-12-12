@@ -15,7 +15,7 @@ class ApplicationSmokeTests(unittest.TestCase):
     def test_main_window_and_dashboard_initialize(self):
         window = Omdeyar()
         try:
-            self.assertEqual(window.tabs.count(), 9)
+            self.assertEqual(window.tabs.count(), 8)
             self.assertIsNotNone(window.dashboard_products_value)
             self.assertIsNotNone(window.dashboard_customers_value)
             self.assertIsNotNone(window.dashboard_sales_value)
