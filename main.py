@@ -379,7 +379,7 @@ class Omdeyar(QMainWindow):
             box.addWidget(close_button)
             dialog.exec()
         except Exception as exc:
-            QMessageBox.critical(self, "خطا در اتصال گوشی", f"نمایش کد اتصال انجام نشد:\\n{exc}")
+            QMessageBox.critical(self, "خطا در اتصال گوشی", f"نمایش کد اتصال انجام نشد: {exc}")
 
     def page(self, title):
         page = QWidget()
