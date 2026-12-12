@@ -752,7 +752,7 @@ class Omdeyar(QMainWindow):
         if (not v["name"] or v["units_per_pack"] < 0 or v["packs_per_carton"] < 0
                 or (v["packs_per_carton"] > 0 and v["units_per_pack"] <= 0)):
             QMessageBox.warning(self, "اطلاعات نامعتبر", "نام کالا و اطلاعات بسته‌بندی را بررسی کنید."); return
-        if (v["unit"].strip() != (old[2] or "").strip():
+        if v["unit"].strip() != (old[2] or "").strip():
             history_count = self.db.rows(
                 "SELECT (SELECT COUNT(*) FROM purchase_items WHERE product_id=?) + (SELECT COUNT(*) FROM sale_items WHERE product_id=?)",
                 (product_id, product_id)
