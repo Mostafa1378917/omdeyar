@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QDialog,
     QFormLayout, QLineEdit, QComboBox, QDoubleSpinBox, QMessageBox,
-    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter
+    QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter, QValidator
 )
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
@@ -57,7 +57,7 @@ class GroupedDoubleSpinBox(QDoubleSpinBox):
     def validate(self, text, pos):
         cleaned = text.replace(",", "").replace("٬", "")
         if cleaned in ("", "-", ".", "-."):
-            return (QDoubleSpinBox.Intermediate, text, pos)
+            return (QValidator.Intermediate, text, pos)
         comma_count = text[:pos].count(",") + text[:pos].count("٬")
         state, _, _ = super().validate(cleaned, max(0, pos - comma_count))
         return (state, text, pos)
@@ -765,8 +765,8 @@ class Omdeyar(QMainWindow):
         self.purchase_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
             "quantity": quantity, "unit_cost": unit_cost,
-            "base_quantity": quantity * factor, "factor": factor,
-            "base_unit_cost": unit_cost / factor
+            "base_quantity": float(Decimal(str(quantity)) * Decimal(str(factor))), "factor": factor,
+            "base_unit_cost": float(Decimal(str(unit_cost)) / Decimal(str(factor)))
         })
         self.refresh_purchase_cart()
         self.purchase_quantity.setValue(1)
@@ -822,9 +822,12 @@ class Omdeyar(QMainWindow):
                 if not old:
                     raise ValueError(f'کالای «{item["name"]}» دیگر در فهرست وجود ندارد.')
                 old_cost, old_stock = old
-                new_stock = old_stock + item["base_quantity"]
+                new_stock_decimal = Decimal(str(old_stock)) + Decimal(str(item["base_quantity"]))
+                new_stock = float(new_stock_decimal)
                 # میانگین موزون بهای موجودی بر اساس واحد پایه
-                average_cost = ((old_cost * old_stock) + (item["base_unit_cost"] * item["base_quantity"])) / new_stock if new_stock else item["base_unit_cost"]
+                average_cost = float(((Decimal(str(old_cost)) * Decimal(str(old_stock))) +
+                    (Decimal(str(item["base_unit_cost"])) * Decimal(str(item["base_quantity"])))) /
+                    new_stock_decimal) if new_stock_decimal else item["base_unit_cost"]
                 cur.execute(
                     "INSERT INTO purchase_items(purchase_id,product_id,quantity,unit_cost,conversion_factor,display_unit) VALUES(?,?,?,?,?,?)",
                     (purchase_id, item["product_id"], item["quantity"], item["unit_cost"], item["factor"], item["unit"])
@@ -926,7 +929,7 @@ class Omdeyar(QMainWindow):
         self.sale_cart.append({
             "product_id": product_id, "name": name, "unit": display_unit,
             "quantity": quantity, "unit_price": unit_price,
-            "base_quantity": base_quantity, "factor": factor,
+            "base_quantity": float(Decimal(str(quantity)) * Decimal(str(factor))), "factor": factor,
             "price_level": self.sale_price_level.currentData() or "retail"
         })
         self.refresh_sale_cart()
@@ -973,11 +976,16 @@ class Omdeyar(QMainWindow):
         try:
             cur = self.db.conn.cursor()
             cur.execute("BEGIN")
-            # موجودی دوباره داخل تراکنش بررسی می‌شود تا ثبت فاکتور ناسازگار نشود.
+            # موجودی همه اقلام هر کالا به‌صورت تجمیعی و داخل تراکنش بررسی می‌شود.
+            requested_by_product = {}
             for item in self.sale_cart:
-                row = cur.execute("SELECT stock FROM products WHERE id=?", (item["product_id"],)).fetchone()
-                if not row or item.get("base_quantity", item["quantity"]) > row[0]:
-                    raise ValueError(f'موجودی کالای «{item["name"]}» کافی نیست.')
+                pid = item["product_id"]
+                requested_by_product[pid] = requested_by_product.get(pid, Decimal("0")) + Decimal(str(item.get("base_quantity", item["quantity"])))
+            for pid, requested in requested_by_product.items():
+                row = cur.execute("SELECT name,unit,stock FROM products WHERE id=? AND is_active=1", (pid,)).fetchone()
+                if not row or requested > Decimal(str(row[2])):
+                    product_name = row[0] if row else "کالای انتخاب‌شده"
+                    raise ValueError(f'موجودی کالای «{product_name}» کافی نیست.')
             cur.execute(
                 "INSERT INTO sales(customer_id,total,paid,created_at) VALUES(?,?,?,?)",
                 (customer_id, total, paid, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -990,7 +998,7 @@ class Omdeyar(QMainWindow):
                 )
                 cur.execute(
                     "UPDATE products SET stock=stock-? WHERE id=?",
-                    (item.get("base_quantity", item["quantity"]), item["product_id"])
+                    (float(Decimal(str(item.get("base_quantity", item["quantity"])))), item["product_id"])
                 )
             if customer_id is not None and total > paid:
                 outstanding = total - paid
