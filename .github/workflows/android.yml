@@ -27,8 +27,8 @@ jobs:
           path = Path("android/app/src/main/AndroidManifest.xml")
           text = path.read_text(encoding="utf-8")
           if "android.permission.CAMERA" not in text:
-              text = text.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
-              text = text.replace("<application", '<uses-permission android:name="android.permission.CAMERA" />\\n    <application', 1)
+              permission = '    <uses-permission android:name="android.permission.CAMERA" />' + chr(10)
+              text = text.replace("<application", permission + "    <application", 1)
           if "android:usesCleartextTraffic" not in text:
               text = text.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           path.write_text(text, encoding="utf-8")
