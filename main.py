@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from decimal import Decimal, ROUND_HALF_UP
 
-from PySide6.QtCore import Qt, QTimer, QSettings, QLocale
+from PySide6.QtCore import Qt, QTimer, QSettings, QLocale, QEvent
 from PySide6.QtGui import QIcon, QValidator
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog
 from PySide6.QtWidgets import (
@@ -190,6 +190,9 @@ class EntryDialog(QDialog):
             else:
                 widget = QLineEdit()
             self.values[key] = widget
+            widget.installEventFilter(self)
+            if isinstance(widget, QComboBox) and widget.isEditable():
+                widget.lineEdit().installEventFilter(self)
             form.addRow(label, widget)
         layout.addLayout(form)
         if "unit" in self.values and "alt_unit" in self.values and "alt_factor" in self.values:
@@ -211,18 +214,13 @@ class EntryDialog(QDialog):
         buttons.addWidget(cancel)
         layout.addLayout(buttons)
 
-    def keyPressEvent(self, event):
-        # Enter moves to the next field in data-entry dialogs.
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
-            current = self.focusWidget()
-            if isinstance(current, (QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox)):
-                if isinstance(current, QComboBox) and current.view().isVisible():
-                    super().keyPressEvent(event)
-                    return
-                self.focusNextChild()
-                event.accept()
-                return
-        super().keyPressEvent(event)
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if isinstance(watched, QComboBox) and watched.view().isVisible():
+                return False
+            self.focusNextChild()
+            return True
+        return super().eventFilter(watched, event)
 
     def data(self):
         return {
