@@ -96,18 +96,18 @@ def setup_searchable_combo(combo):
 
 
 def automatic_unit_factor(base_unit, alternate_unit):
-    """Return alternate-unit quantity expressed in the base unit."""
-    base = (base_unit or "").strip().replace("ي", "ی")
-    alt = (alternate_unit or "").strip().replace("ي", "ی")
+    """Return how many alternate units make one base unit."""
+    def normalize(value):
+        value = (value or "").strip().replace("ي", "ی").replace("ك", "ک")
+        return {"کیلو": "کیلوگرم", "كيلو": "کیلوگرم"}.get(value, value)
+    base, alt = normalize(base_unit), normalize(alternate_unit)
     pairs = {
-        ("کیلوگرم", "گرم"): 0.001,
-        ("کیلو", "گرم"): 0.001,
-        ("گرم", "کیلوگرم"): 1000.0,
-        ("گرم", "کیلو"): 1000.0,
-        ("تن", "کیلوگرم"): 0.001,
-        ("تن", "کیلو"): 0.001,
-        ("کیلوگرم", "تن"): 1000.0,
-        ("کیلو", "تن"): 1000.0,
+        ("کیلوگرم", "گرم"): 1000.0,
+        ("گرم", "کیلوگرم"): 0.001,
+        ("تن", "کیلوگرم"): 1000.0,
+        ("کیلوگرم", "تن"): 0.001,
+        ("تن", "گرم"): 1000000.0,
+        ("گرم", "تن"): 0.000001,
     }
     return pairs.get((base, alt))
 
@@ -143,6 +143,17 @@ class Database:
                 if column not in existing:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
         self.conn.execute("UPDATE products SET wholesale_price=sell_price WHERE wholesale_price=0")
+        # ضریب جدید یعنی تعداد واحد دوم در یک واحد پایه؛ تبدیل داده‌های نسخه قبلی.
+        unit_factor_migration = self.conn.execute(
+            "SELECT value FROM app_meta WHERE key='unit_factor_direction_v2'"
+        ).fetchone()
+        if not unit_factor_migration:
+            self.conn.execute(
+                "UPDATE products SET alt_factor=1.0/alt_factor WHERE alt_unit<>'' AND alt_factor>0"
+            )
+            self.conn.execute(
+                "INSERT INTO app_meta(key,value) VALUES('unit_factor_direction_v2','done')"
+            )
         # نسخه قبلی مبالغ را به تومان ذخیره می‌کرد؛ یک‌بار به ریال تبدیل می‌کنیم.
         migrated = self.conn.execute("SELECT value FROM app_meta WHERE key='currency_rial_migration_v1'").fetchone()
         if not migrated:
@@ -632,7 +643,7 @@ class Omdeyar(QMainWindow):
         fields = [
             ("name","نام کالا","text"), ("barcode","بارکد کالا (اختیاری)","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
             ("alt_unit","واحد دوم (اختیاری؛ کیلوگرم، عدد یا کارتن)","unit_optional"),
-            ("alt_factor","ضریب تبدیل واحد دوم به واحد پایه (خودکار برای کیلو/گرم/تن)","number"),
+            ("alt_factor","تعداد واحد دوم در یک واحد پایه (مثلاً ۱ کیلوگرم = ۱۰۰۰ گرم)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money")
@@ -676,7 +687,7 @@ class Omdeyar(QMainWindow):
         old = data[0]
         fields = [
             ("name","نام کالا","text"), ("barcode","بارکد کالا","text"), ("unit","واحد پایه","unit"),
-            ("alt_unit","واحد دوم (اختیاری)","unit_optional"), ("alt_factor","ضریب تبدیل واحد دوم به پایه","number"),
+            ("alt_unit","واحد دوم (اختیاری)","unit_optional"), ("alt_factor","تعداد واحد دوم در یک واحد پایه","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"), ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"), ("stock","موجودی بر اساس واحد پایه","number")]
         d = EntryDialog("ویرایش کالا", fields, self)
@@ -825,7 +836,8 @@ class Omdeyar(QMainWindow):
                 base_unit, alt_unit, alt_factor = row[0]
                 combo.addItem(base_unit, 1.0)
                 if alt_unit and alt_factor and alt_factor > 0:
-                    combo.addItem(f"{alt_unit} (معادل {alt_factor:g} {base_unit})", float(alt_factor))
+                    conversion = 1.0 / float(alt_factor)
+                    combo.addItem(f"{alt_unit} (معادل {quantity_text(conversion)} {base_unit})", conversion)
         combo.blockSignals(False)
 
     def on_purchase_product_changed(self, *_):
@@ -860,7 +872,8 @@ class Omdeyar(QMainWindow):
                 base = (base or "عدد").strip() or "عدد"
                 combo.addItem(base, 1.0)
                 if alternate and factor and float(factor) > 0 and alternate.strip() != base:
-                    combo.addItem(f"{alternate.strip()} (معادل {quantity_text(factor)} {base})", float(factor))
+                    conversion = 1.0 / float(factor)
+                    combo.addItem(f"{alternate.strip()} (معادل {quantity_text(conversion)} {base})", conversion)
         if combo.count() == 0:
             combo.addItem("واحد خرید مجاز تعریف نشده", None)
         combo.blockSignals(False)
