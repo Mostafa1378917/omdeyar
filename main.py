@@ -211,6 +211,19 @@ class EntryDialog(QDialog):
         buttons.addWidget(cancel)
         layout.addLayout(buttons)
 
+    def keyPressEvent(self, event):
+        # Enter moves to the next field in data-entry dialogs.
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            current = self.focusWidget()
+            if isinstance(current, (QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox)):
+                if isinstance(current, QComboBox) and current.view().isVisible():
+                    super().keyPressEvent(event)
+                    return
+                self.focusNextChild()
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
     def data(self):
         return {
             k: (w.value() if isinstance(w, QDoubleSpinBox)
@@ -262,6 +275,7 @@ class Omdeyar(QMainWindow):
         self.build_purchases()
         self.build_sales()
         self.build_settings()
+        self.build_help()
         self.refresh_all()
         self.backup_timer = QTimer(self)
         self.backup_timer.timeout.connect(self.check_scheduled_backup)
@@ -282,10 +296,36 @@ class Omdeyar(QMainWindow):
             "دریافت و پرداخت": QStyle.SP_DialogApplyButton,
             "فروش و فاکتورها": QStyle.SP_FileIcon,
             "تنظیمات": QStyle.SP_FileDialogDetailedView,
+            "راهنما": QStyle.SP_DialogHelpButton,
         }
         icon = self.style().standardIcon(tab_icons.get(title, QStyle.SP_FileIcon))
         self.tabs.addTab(page, icon, title)
         return page, layout
+
+    def build_help(self):
+        page, layout = self.page("راهنمای استفاده از عمده‌یار")
+        sections = [
+            ("حرکت با کیبورد", "در تمام فرم‌ها با Tab به فیلد بعدی و با Shift + Tab به فیلد قبلی بروید. در پنجره‌های ثبت و ویرایش، Enter نیز شما را به فیلد بعدی می‌برد؛ در آخرین فیلد به دکمه ذخیره می‌رسید. برای انتخاب گزینه‌های فهرست باز، ابتدا با کلیدهای جهت‌دار انتخاب کنید."),
+            ("۱. کالاها و انبار", "ابتدا کالا را تعریف کنید: نام، واحد پایه، در صورت نیاز واحد دوم و ضریب تبدیل، قیمت خرید، قیمت خرده‌فروشی و قیمت عمده‌فروشی. موجودی از ثبت خرید افزایش پیدا می‌کند. برای تغییر مشخصات از «ویرایش کالای انتخاب‌شده» و برای حذف موقت یا بازیابی از دکمه مربوط استفاده کنید."),
+            ("۲. ثبت خرید", "در تب ثبت خرید، تأمین‌کننده و کالا را انتخاب کنید، واحد خرید و مقدار را وارد کنید و قیمت خرید هر واحد را بررسی کنید. با افزودن کالا می‌توانید چند قلم را در یک فاکتور ثبت کنید. خرید نقدی یا نسیه را مشخص و در پایان ثبت کنید. موجودی انبار پس از ثبت موفق افزایش می‌یابد."),
+            ("۳. ثبت فروش و فاکتور", "در تب صدور فاکتور، مشتری، کالا، واحد فروش، مقدار و قیمت واحد را وارد کنید. نوع قیمت خرده یا عمده را کنترل کنید و اقلام را به سبد اضافه کنید. پس از بررسی جمع کل و مبلغ پرداختی، فاکتور را ثبت کنید. برای چاپ یا مشاهده فاکتورهای قبلی به تاریخچه فروش بروید."),
+            ("۴. مشتریان و تأمین‌کنندگان", "اطلاعات مشتریان و تأمین‌کنندگان را ثبت و مانده حساب آن‌ها را پیگیری کنید. خرید و فروش نسیه، مانده حساب را افزایش می‌دهد. برای ثبت دریافت از مشتری یا پرداخت به تأمین‌کننده از بخش «دریافت و پرداخت» استفاده کنید."),
+            ("۵. دریافت و پرداخت", "نوع طرف حساب را انتخاب کنید، شخص موردنظر و مبلغ را وارد کنید و در صورت نیاز شرح بنویسید. پیش از ثبت، مبلغ و مانده را بررسی کنید. در نسخه فعلی پرداخت بیشتر از مانده بدهی مجاز نیست."),
+            ("۶. واحدهای وزنی", "موجودی کالا بر مبنای واحد پایه نگهداری می‌شود. برای مثال اگر واحد پایه کیلوگرم و واحد دوم گرم باشد، ضریب تبدیل گرم به کیلوگرم ۰٫۰۰۱ است؛ بنابراین ۵۰۰ گرم برابر ۰٫۵ کیلوگرم می‌شود. تبدیل‌های گرم/کیلوگرم و تن/کیلوگرم به‌صورت خودکار تنظیم می‌شوند؛ سایر واحدها را با دقت تعریف کنید."),
+            ("۷. پشتیبان‌گیری و تنظیمات", "اطلاعات به‌صورت محلی روی همین رایانه ذخیره می‌شود. تنظیمات ایمیل پشتیبان‌گیری را فقط در صورت داشتن اطلاعات صحیح سرویس ایمیل فعال کنید. تا زمانی که نسخه پشتیبان را در محل دیگری نگه نداشته‌اید، حذف یا خرابی رایانه می‌تواند باعث از دست رفتن اطلاعات شود."),
+            ("نکته مهم", "این نسخه ابزار مدیریت فروش، خرید، موجودی و مانده حساب است؛ هنوز جایگزین کامل نرم‌افزار حسابداری رسمی، دفتر صندوق و بانک، یا سامانه مالیاتی نیست. پیش از استفاده روزمره، با چند فاکتور آزمایشی و نسخه پشتیبان از صحت اطلاعات مطمئن شوید.")
+        ]
+        for heading, body in sections:
+            title = QLabel(heading)
+            title.setStyleSheet("font-size: 11pt; font-weight: bold; color: #176b45; padding: 8px 4px 2px;")
+            title.setWordWrap(True)
+            description = QLabel(body)
+            description.setWordWrap(True)
+            description.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            description.setStyleSheet("background: white; border: 1px solid #e1e9e4; border-radius: 6px; padding: 9px; color: #405348;")
+            layout.addWidget(title)
+            layout.addWidget(description)
+        layout.addStretch()
 
     def build_dashboard(self):
         page, layout = self.page("داشبورد")
