@@ -651,7 +651,6 @@ class Omdeyar(QMainWindow):
             ("pack_unit","واحد بسته‌بندی (مثلاً بسته یا جعبه)","package_unit"),
             ("units_per_pack","تعداد واحد پایه در هر بسته (مثلاً ۱۲ عدد)","number"),
             ("packs_per_carton","تعداد بسته در هر کارتن (مثلاً ۲۴ بسته)","number"),
-            ("alt_unit","واحد دوم قدیمی (اختیاری)","unit_optional"), ("alt_factor","ضریب واحد دوم قدیمی","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money")
@@ -669,8 +668,6 @@ class Omdeyar(QMainWindow):
             QMessageBox.warning(self, "بسته‌بندی نامعتبر", "تعداد واحد در بسته و تعداد بسته در کارتن نمی‌تواند منفی باشد."); return
         if v["packs_per_carton"] > 0 and v["units_per_pack"] <= 0:
             QMessageBox.warning(self, "بسته‌بندی نامعتبر", "برای تعریف تعداد بسته در کارتن، ابتدا تعداد واحد در هر بسته را وارد کنید."); return
-        if v["alt_unit"] and v["alt_factor"] <= 0:
-            QMessageBox.warning(self, "ضریب تبدیل نامعتبر", "ضریب واحد دوم قدیمی باید بیشتر از صفر باشد."); return
         if v["barcode"]:
             duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND name<>? COLLATE NOCASE", (v["barcode"], v["name"]))
             if duplicate:
@@ -679,12 +676,12 @@ class Omdeyar(QMainWindow):
         if existing:
             answer = QMessageBox.question(self, "کالای تکراری", "این کالا قبلاً ثبت شده است. موجودی جدید به موجودی قبلی اضافه شود؟")
             if answer != QMessageBox.Yes: return None
-            self.db.conn.execute("UPDATE products SET stock=stock+?,unit=?,alt_unit=?,alt_factor=?,buy_price=?,sell_price=?,wholesale_price=?,barcode=?,is_active=1,product_type=?,pack_unit=?,units_per_pack=?,packs_per_carton=? WHERE id=?",
-                (v["stock"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["barcode"],v["product_type"],v["pack_unit"],v["units_per_pack"],v["packs_per_carton"],existing[0][0]))
+            self.db.conn.execute("UPDATE products SET stock=stock+?,unit=?,buy_price=?,sell_price=?,wholesale_price=?,barcode=?,is_active=1,product_type=?,pack_unit=?,units_per_pack=?,packs_per_carton=? WHERE id=?",
+                (v["stock"],v["unit"] or "عدد",v["buy"],v["sell"],v["wholesale"],v["barcode"],v["product_type"],v["pack_unit"],v["units_per_pack"],v["packs_per_carton"],existing[0][0]))
             product_id = existing[0][0]
         else:
-            cursor = self.db.conn.execute("INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock,barcode,product_type,pack_unit,units_per_pack,packs_per_carton) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (v["name"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["stock"],v["barcode"],v["product_type"],v["pack_unit"],v["units_per_pack"],v["packs_per_carton"]))
+            cursor = self.db.conn.execute("INSERT INTO products(name,unit,buy_price,sell_price,wholesale_price,stock,barcode,product_type,pack_unit,units_per_pack,packs_per_carton) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (v["name"],v["unit"] or "عدد",v["buy"],v["sell"],v["wholesale"],v["stock"],v["barcode"],v["product_type"],v["pack_unit"],v["units_per_pack"],v["packs_per_carton"]))
             product_id = cursor.lastrowid
         self.db.conn.commit(); self.refresh_all()
         return product_id
@@ -701,11 +698,11 @@ class Omdeyar(QMainWindow):
             ("name","نام کالا","text"), ("barcode","بارکد کالا","text"), ("product_type","نوع کالا","product_type"),
             ("unit","واحد پایه","unit"), ("pack_unit","واحد بسته‌بندی","package_unit"),
             ("units_per_pack","تعداد واحد پایه در هر بسته","number"), ("packs_per_carton","تعداد بسته در هر کارتن","number"),
-            ("alt_unit","واحد دوم قدیمی","unit_optional"), ("alt_factor","ضریب واحد دوم قدیمی","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"), ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"), ("stock","موجودی بر اساس واحد پایه","number")]
         d = EntryDialog("ویرایش کالا", fields, self)
         initial = dict(zip(["name","barcode","unit","alt_unit","alt_factor","buy","sell","wholesale","stock","product_type","pack_unit","units_per_pack","packs_per_carton"], old))
+        initial = {key: initial[key] for key in ["name","barcode","unit","buy","sell","wholesale","stock","product_type","pack_unit","units_per_pack","packs_per_carton"]}
         for key, value in initial.items():
             w = d.values[key]
             if isinstance(w, QDoubleSpinBox): w.setValue(float(value or 0))
@@ -713,8 +710,7 @@ class Omdeyar(QMainWindow):
             else: w.setText(str(value or ""))
         if d.exec() != QDialog.Accepted: return
         v = d.data()
-        if (not v["name"] or (v["alt_unit"] and v["alt_factor"] <= 0)
-                or v["units_per_pack"] < 0 or v["packs_per_carton"] < 0
+        if (not v["name"] or v["units_per_pack"] < 0 or v["packs_per_carton"] < 0
                 or (v["packs_per_carton"] > 0 and v["units_per_pack"] <= 0)):
             QMessageBox.warning(self, "اطلاعات نامعتبر", "نام کالا و اطلاعات بسته‌بندی را بررسی کنید."); return
         duplicate_name = self.db.rows("SELECT id FROM products WHERE name=? COLLATE NOCASE AND id<>?", (v["name"], product_id))
@@ -723,8 +719,8 @@ class Omdeyar(QMainWindow):
         duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND id<>?", (v["barcode"], product_id)) if v["barcode"] else []
         if duplicate:
             QMessageBox.warning(self, "بارکد تکراری", f"این بارکد متعلق به کالای «{duplicate[0][1]}» است."); return
-        self.db.conn.execute("UPDATE products SET name=?,barcode=?,unit=?,alt_unit=?,alt_factor=?,buy_price=?,sell_price=?,wholesale_price=?,stock=?,product_type=?,pack_unit=?,units_per_pack=?,packs_per_carton=? WHERE id=?",
-            (v["name"],v["barcode"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["stock"],v["product_type"],v["pack_unit"],v["units_per_pack"],v["packs_per_carton"],product_id))
+        self.db.conn.execute("UPDATE products SET name=?,barcode=?,unit=?,buy_price=?,sell_price=?,wholesale_price=?,stock=?,product_type=?,pack_unit=?,units_per_pack=?,packs_per_carton=? WHERE id=?",
+            (v["name"],v["barcode"],v["unit"] or "عدد",v["buy"],v["sell"],v["wholesale"],v["stock"],v["product_type"],v["pack_unit"],v["units_per_pack"],v["packs_per_carton"],product_id))
         self.db.conn.commit(); self.refresh_all()
         QMessageBox.information(self, "ویرایش کالا", "اطلاعات کالا به‌روزرسانی شد.")
 
@@ -854,25 +850,24 @@ class Omdeyar(QMainWindow):
         base, old_alt, old_factor, product_type, pack_unit, units_per_pack, packs_per_carton = row[0]
         base = (base or "عدد").strip() or "عدد"
         choices = [(base, 1.0)]
-        if units_per_pack and float(units_per_pack) > 0 and pack_unit:
-            pack_factor = float(units_per_pack)
-            choices.append((pack_unit, pack_factor))
-            if packs_per_carton and float(packs_per_carton) > 0:
-                choices.append(("کارتن", pack_factor * float(packs_per_carton)))
-        else:
-            automatic = {
+        automatic = {
                 ("کیلوگرم", "گرم"): 1000.0, ("گرم", "کیلوگرم"): 0.001,
                 ("تن", "کیلوگرم"): 1000.0, ("کیلوگرم", "تن"): 0.001,
                 ("تن", "گرم"): 1000000.0, ("گرم", "تن"): 0.000001,
                 ("لیتر", "میلی‌لیتر"): 1000.0, ("میلی‌لیتر", "لیتر"): 0.001,
                 ("متر", "سانتی‌متر"): 100.0, ("سانتی‌متر", "متر"): 0.01,
             }
-            if old_alt and old_factor and float(old_factor) > 0 and old_alt.strip() != base:
+        for (from_unit, to_unit), factor in automatic.items():
+            if base == from_unit:
+                choices.append((to_unit, 1.0 / factor))
+        if old_alt and old_factor and float(old_factor) > 0 and old_alt.strip() != base:
+            if all(name != old_alt.strip() for name, _ in choices):
                 choices.append((old_alt.strip(), 1.0 / float(old_factor)))
-            else:
-                for (from_unit, to_unit), factor in automatic.items():
-                    if base == from_unit:
-                        choices.append((to_unit, 1.0 / factor))
+        if units_per_pack and float(units_per_pack) > 0 and pack_unit:
+            pack_factor = float(units_per_pack)
+            choices.append((pack_unit, pack_factor))
+            if packs_per_carton and float(packs_per_carton) > 0:
+                choices.append(("کارتن", pack_factor * float(packs_per_carton)))
         return choices
 
     def load_product_units(self, combo, product_id):
