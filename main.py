@@ -95,6 +95,23 @@ def setup_searchable_combo(combo):
     combo.setCompleter(completer)
 
 
+def automatic_unit_factor(base_unit, alternate_unit):
+    """Return alternate-unit quantity expressed in the base unit."""
+    base = (base_unit or "").strip().replace("ي", "ی")
+    alt = (alternate_unit or "").strip().replace("ي", "ی")
+    pairs = {
+        ("کیلوگرم", "گرم"): 0.001,
+        ("کیلو", "گرم"): 0.001,
+        ("گرم", "کیلوگرم"): 1000.0,
+        ("گرم", "کیلو"): 1000.0,
+        ("تن", "کیلوگرم"): 0.001,
+        ("تن", "کیلو"): 0.001,
+        ("کیلوگرم", "تن"): 1000.0,
+        ("کیلو", "تن"): 1000.0,
+    }
+    return pairs.get((base, alt))
+
+
 class Database:
     def __init__(self):
         self.conn = sqlite3.connect(DB_PATH)
@@ -175,6 +192,17 @@ class EntryDialog(QDialog):
             self.values[key] = widget
             form.addRow(label, widget)
         layout.addLayout(form)
+        if "unit" in self.values and "alt_unit" in self.values and "alt_factor" in self.values:
+            def update_automatic_factor(*_):
+                factor = automatic_unit_factor(
+                    self.values["unit"].currentText(),
+                    self.values["alt_unit"].currentText()
+                )
+                if factor is not None:
+                    self.values["alt_factor"].setValue(factor)
+            self.values["unit"].currentTextChanged.connect(update_automatic_factor)
+            self.values["alt_unit"].currentTextChanged.connect(update_automatic_factor)
+            update_automatic_factor()
         buttons = QHBoxLayout()
         save, cancel = QPushButton("ذخیره"), QPushButton("انصراف")
         save.clicked.connect(self.accept)
@@ -204,18 +232,25 @@ class Omdeyar(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
         self.setLayoutDirection(Qt.RightToLeft)
         self.setStyleSheet("""
-            QWidget { font-family: Tahoma; font-size: 10pt; }
-            QMainWindow, QWidget { background: #f4f8f5; color: #20352a; }
-            QTabWidget::pane { border: 1px solid #dce9df; background: white; border-radius: 10px; }
-            QTabBar::tab { background: #e6f0e8; color: #245c39; padding: 13px 25px; margin: 3px; border-radius: 7px; }
-            QTabBar::tab:selected { background: #21864b; color: white; }
-            QPushButton { background: #21864b; color: white; border: 0; padding: 10px 17px; border-radius: 7px; font-weight: bold; }
-            QPushButton:hover { background: #176b3a; }
-            QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: white; padding: 8px; border: 1px solid #cbdccf; border-radius: 6px; min-height: 20px; }
-            QTableWidget { background: white; gridline-color: #e5eee7; border: 1px solid #e1ebe3; border-radius: 8px; }
-            QHeaderView::section { background: #e6f0e8; color: #245c39; padding: 10px; border: 0; font-weight: bold; }
-            QGroupBox { background: white; border: 1px solid #dce9df; border-radius: 9px; margin-top: 12px; padding: 14px; font-weight: bold; }
-            QGroupBox::title { subcontrol-origin: margin; right: 12px; padding: 0 5px; }
+            QWidget { font-family: Tahoma; font-size: 9pt; color: #26352d; }
+            QMainWindow, QWidget { background: #f3f6f4; }
+            QTabWidget::pane { border: 1px solid #dce5df; background: #ffffff; border-radius: 8px; top: -1px; }
+            QTabBar::tab { background: #e8eeea; color: #40594a; padding: 8px 14px; margin: 2px; border-radius: 6px; min-width: 72px; }
+            QTabBar::tab:selected { background: #176b45; color: #ffffff; font-weight: bold; }
+            QTabBar::tab:hover:!selected { background: #dce8e0; }
+            QPushButton { background: #176b45; color: white; border: 0; padding: 6px 10px; border-radius: 5px; font-weight: 600; min-height: 25px; }
+            QPushButton:hover { background: #105437; }
+            QPushButton:pressed { background: #0c422c; }
+            QPushButton:disabled { background: #b8c5bd; color: #edf1ee; }
+            QLineEdit, QDoubleSpinBox, QSpinBox, QComboBox { background: #ffffff; padding: 4px 7px; border: 1px solid #cbd8d0; border-radius: 5px; min-height: 22px; selection-background-color: #176b45; }
+            QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus, QComboBox:focus { border: 1px solid #25865b; }
+            QTableWidget { background: white; alternate-background-color: #f6f9f7; gridline-color: #e8eeea; border: 1px solid #dce5df; border-radius: 7px; selection-background-color: #dceee3; selection-color: #173c2a; }
+            QHeaderView::section { background: #e8efea; color: #355342; padding: 6px 5px; border: 0; font-weight: bold; }
+            QTableWidget::item { padding: 3px; }
+            QGroupBox { background: white; border: 1px solid #dce5df; border-radius: 7px; margin-top: 10px; padding: 9px; font-weight: bold; }
+            QGroupBox::title { subcontrol-origin: margin; right: 10px; padding: 0 5px; }
+            QCheckBox { spacing: 5px; }
+            QToolTip { background: #263c30; color: white; border: 0; padding: 5px; }
         """)
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -337,6 +372,9 @@ class Omdeyar(QMainWindow):
         self.purchase_supplier = QComboBox()
         self.purchase_product = QComboBox()
         setup_searchable_combo(self.purchase_product)
+        self.purchase_new_product = QPushButton("＋ کالای جدید")
+        self.purchase_new_product.setToolTip("تعریف کالا بدون خروج از صفحه ثبت خرید")
+        self.purchase_new_product.clicked.connect(self.add_product_from_purchase)
         self.purchase_quantity = GroupedDoubleSpinBox()
         self.purchase_quantity.setRange(0.001, 1_000_000)
         self.purchase_quantity.setDecimals(3)
@@ -349,7 +387,10 @@ class Omdeyar(QMainWindow):
         self.purchase_paid = GroupedDoubleSpinBox()
         configure_money_spin(self.purchase_paid, 0)
         form.addRow("تأمین‌کننده (اختیاری برای خرید نقدی):", self.purchase_supplier)
-        form.addRow("انتخاب کالا:", self.purchase_product)
+        product_row = QHBoxLayout()
+        product_row.addWidget(self.purchase_product, 1)
+        product_row.addWidget(self.purchase_new_product)
+        form.addRow("انتخاب کالا:", product_row)
         form.addRow("واحد خرید:", self.purchase_unit_combo)
         form.addRow("تعداد ورودی:", self.purchase_quantity)
         form.addRow("قیمت خرید هر واحد انتخابی (ریال):", self.purchase_unit_cost)
@@ -515,36 +556,50 @@ class Omdeyar(QMainWindow):
         table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         table.verticalHeader().setVisible(False)
 
+    def add_product_from_purchase(self):
+        product_id = self.add_product()
+        if product_id is None:
+            return
+        self.refresh_all()
+        index = self.purchase_product.findData(product_id)
+        if index >= 0:
+            self.purchase_product.setCurrentIndex(index)
+            self.on_purchase_product_changed()
+            self.purchase_quantity.setFocus()
+
     def add_product(self):
         d = EntryDialog("افزودن کالا", [
             ("name","نام کالا","text"), ("barcode","بارکد کالا (اختیاری)","text"), ("unit","واحد پایه (کیلوگرم، عدد و ...)","unit"),
             ("alt_unit","واحد دوم (اختیاری؛ کیلوگرم، عدد یا کارتن)","unit_optional"),
-            ("alt_factor","ضریب تبدیل واحد دوم به واحد پایه","number"),
+            ("alt_factor","ضریب تبدیل واحد دوم به واحد پایه (خودکار برای کیلو/گرم/تن)","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"),
             ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"),
             ("stock","موجودی اولیه بر اساس واحد پایه","number")
         ], self)
-        if d.exec() != QDialog.Accepted: return
+        if d.exec() != QDialog.Accepted: return None
         v = d.data()
         if not v["name"]:
-            QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return
+            QMessageBox.warning(self, "خطا", "نام کالا را وارد کنید."); return None
         if v["alt_unit"] and v["alt_factor"] <= 0:
             QMessageBox.warning(self, "ضریب تبدیل نامعتبر", "ضریب تبدیل واحد دوم باید بیشتر از صفر باشد."); return
         if v["barcode"]:
             duplicate = self.db.rows("SELECT id,name FROM products WHERE barcode=? AND name<>? COLLATE NOCASE", (v["barcode"], v["name"]))
             if duplicate:
-                QMessageBox.warning(self, "بارکد تکراری", f"این بارکد قبلاً برای کالای «{duplicate[0][1]}» ثبت شده است."); return
+                QMessageBox.warning(self, "بارکد تکراری", f"این بارکد قبلاً برای کالای «{duplicate[0][1]}» ثبت شده است."); return None
         existing = self.db.rows("SELECT id,stock FROM products WHERE name=? COLLATE NOCASE", (v["name"],))
         if existing:
             answer = QMessageBox.question(self, "کالای تکراری", "این کالا قبلاً ثبت شده است. موجودی جدید به موجودی قبلی اضافه شود؟")
-            if answer != QMessageBox.Yes: return
+            if answer != QMessageBox.Yes: return None
             self.db.conn.execute("UPDATE products SET stock=stock+?,unit=?,alt_unit=?,alt_factor=?,buy_price=?,sell_price=?,wholesale_price=?,barcode=?,is_active=1 WHERE id=?",
                 (v["stock"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["barcode"],existing[0][0]))
+            product_id = existing[0][0]
         else:
-            self.db.conn.execute("INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock,barcode) VALUES(?,?,?,?,?,?,?,?,?)",
+            cursor = self.db.conn.execute("INSERT INTO products(name,unit,alt_unit,alt_factor,buy_price,sell_price,wholesale_price,stock,barcode) VALUES(?,?,?,?,?,?,?,?,?)",
                 (v["name"],v["unit"] or "عدد",v["alt_unit"],v["alt_factor"] if v["alt_factor"]>0 else 1,v["buy"],v["sell"],v["wholesale"],v["stock"],v["barcode"]))
+            product_id = cursor.lastrowid
         self.db.conn.commit(); self.refresh_all()
+        return product_id
 
     def edit_product(self):
         row = self.products_table.currentRow()
@@ -556,7 +611,7 @@ class Omdeyar(QMainWindow):
         old = data[0]
         fields = [
             ("name","نام کالا","text"), ("barcode","بارکد کالا","text"), ("unit","واحد پایه","unit"),
-            ("alt_unit","واحد دوم (اختیاری)","unit_optional"), ("alt_factor","ضریب تبدیل","number"),
+            ("alt_unit","واحد دوم (اختیاری)","unit_optional"), ("alt_factor","ضریب تبدیل واحد دوم به پایه","number"),
             ("buy","قیمت خرید هر واحد پایه (ریال)","money"), ("sell","قیمت خرده هر واحد پایه (ریال)","money"),
             ("wholesale","قیمت عمده هر واحد پایه (ریال)","money"), ("stock","موجودی بر اساس واحد پایه","number")]
         d = EntryDialog("ویرایش کالا", fields, self)
