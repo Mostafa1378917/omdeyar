@@ -62,15 +62,18 @@ def db_rows(sql: str, args: tuple = ()):
         raise HTTPException(status_code=503, detail="پایگاه داده دسکتاپ پیدا نشد")
     # SQLite immutable/read-only connection: API cannot mutate business data.
     uri = f"file:{DB_PATH.as_posix()}?mode=ro"
+    conn = None
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=5)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA query_only=ON")
         rows = conn.execute(sql, args).fetchall()
-        conn.close()
         return [dict(row) for row in rows]
     except sqlite3.Error:
         raise HTTPException(status_code=503, detail="خواندن اطلاعات موقتاً ممکن نیست")
+    finally:
+        if conn is not None:
+            conn.close()
 
 @app.get("/health")
 def health():
