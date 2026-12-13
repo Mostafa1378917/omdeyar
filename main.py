@@ -3,6 +3,8 @@ import socket
 import threading
 import time
 import json
+import subprocess
+import ipaddress
 from io import BytesIO
 from calculations import rial, total_amount, line_amount, convert_quantity, unit_price_for_conversion, weighted_average_cost
 import sqlite3
@@ -308,12 +310,47 @@ class Omdeyar(QMainWindow):
         self.check_scheduled_backup()
 
     def show_mobile_pairing(self):
-        """Start the read-only LAN API and show a QR code for the companion app."""
+        """Start the read-only API and create a QR code for the private Tailscale network."""
         try:
             import mobile_api
             import uvicorn
 
-            # If the service is not already listening, run it inside this desktop process.
+            # Tailscale must be installed, signed in, and connected on this PC.
+            candidates = [shutil.which("tailscale")]
+            candidates.extend([
+                "C:/Program Files/Tailscale/tailscale.exe",
+                "C:/Program Files (x86)/Tailscale/tailscale.exe",
+            ])
+            cli = next((Path(p) for p in candidates if p and Path(p).is_file()), None)
+            if cli is None:
+                raise RuntimeError(
+                    "روی رایانه Tailscale پیدا نشد. ابتدا برنامه Tailscale را نصب و با همان حسابی "
+                    "که روی گوشی استفاده می‌کنید وارد شوید؛ سپس دوباره QR را بسازید."
+                )
+
+            result = subprocess.run(
+                [str(cli), "ip", "-4"],
+                capture_output=True, text=True, timeout=12, check=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            tailnet = ipaddress.ip_network("100.64.0.0/10")
+            tailscale_ip = None
+            for line in result.stdout.splitlines():
+                candidate = line.strip()
+                try:
+                    parsed = ipaddress.ip_address(candidate)
+                    if parsed.version == 4 and parsed in tailnet:
+                        tailscale_ip = str(parsed)
+                        break
+                except ValueError:
+                    continue
+            if not tailscale_ip:
+                raise RuntimeError(
+                    "اتصال Tailscale فعال نیست یا آدرس خصوصی رایانه دریافت نشد. "
+                    "Tailscale را باز کنید، وارد حساب شوید و وضعیت Connected را بررسی کنید."
+                )
+
+            # Start the read-only API only after a valid private tailnet address is available.
             probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
                 already_running = probe.connect_ex(("127.0.0.1", 8765)) == 0
@@ -331,20 +368,11 @@ class Omdeyar(QMainWindow):
                 if not self.mobile_api_server.started:
                     raise RuntimeError("سرویس ارتباطی روی پورت 8765 راه‌اندازی نشد.")
 
-            # Determine the active LAN IPv4 address without sending application data.
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            try:
-                sock.connect(("192.0.2.1", 80))
-                local_ip = sock.getsockname()[0]
-            finally:
-                sock.close()
-            if not local_ip or local_ip.startswith("127."):
-                raise RuntimeError("آدرس شبکه محلی رایانه پیدا نشد.")
-
             payload = {
                 "type": "hesabdar_pair",
-                "version": 1,
-                "url": f"http://{local_ip}:8765",
+                "version": 2,
+                "network": "tailscale",
+                "url": f"http://{tailscale_ip}:8765",
                 "token": mobile_api.TOKEN,
             }
             import qrcode
@@ -356,8 +384,8 @@ class Omdeyar(QMainWindow):
                 raise RuntimeError("ساخت تصویر QR Code ناموفق بود.")
 
             dialog = QDialog(self)
-            dialog.setWindowTitle("اتصال گوشی به Hesab.Dar")
-            dialog.setMinimumWidth(390)
+            dialog.setWindowTitle("اتصال اینترنتی گوشی به Hesab.Dar")
+            dialog.setMinimumWidth(410)
             box = QVBoxLayout(dialog)
             heading = QLabel("این کد را با برنامه اندروید اسکن کنید")
             heading.setAlignment(Qt.AlignCenter)
@@ -367,10 +395,15 @@ class Omdeyar(QMainWindow):
             qr_label.setAlignment(Qt.AlignCenter)
             qr_label.setPixmap(pixmap.scaled(280, 280, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             box.addWidget(qr_label)
-            address = QLabel(f"آدرس رایانه: {local_ip}:8765")
+            address = QLabel(f"آدرس خصوصی Tailscale رایانه: {tailscale_ip}:8765")
             address.setAlignment(Qt.AlignCenter)
             box.addWidget(address)
-            note = QLabel("گوشی و رایانه باید به یک Wi-Fi متصل باشند. اگر ویندوز اجازه دسترسی شبکه خواست، فقط شبکه‌های خصوصی را مجاز کنید. این اتصال برای شبکه محلی مورد اعتماد است؛ پورت 8765 را روی اینترنت عمومی باز نکنید.")
+            note = QLabel(
+                "پیش از اسکن، Tailscale باید روی گوشی نصب و با همان حساب وارد شده و Connected باشد. "
+                "رایانه نیز باید روشن، برنامه Hesab.Dar باز و به اینترنت متصل باشد. "
+                "ارتباط از تونل رمزگذاری‌شده خصوصی Tailscale عبور می‌کند؛ پورت 8765 را روی مودم "
+                "یا اینترنت عمومی باز نکنید. اطلاعات نسخه اندروید فقط خواندنی است."
+            )
             note.setWordWrap(True)
             note.setStyleSheet("color:#65786b; padding:8px;")
             box.addWidget(note)
@@ -378,6 +411,13 @@ class Omdeyar(QMainWindow):
             close_button.clicked.connect(dialog.accept)
             box.addWidget(close_button)
             dialog.exec()
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "").strip()
+            QMessageBox.warning(
+                self, "Tailscale متصل نیست",
+                "فرمان Tailscale اجرا شد اما آدرس شبکه خصوصی در دسترس نیست. "
+                "برنامه را باز کنید، وارد حساب شوید و اتصال را فعال کنید.\n" + detail
+            )
         except Exception as exc:
             QMessageBox.critical(self, "خطا در اتصال گوشی", f"نمایش کد اتصال انجام نشد: {exc}")
 
@@ -732,7 +772,7 @@ class Omdeyar(QMainWindow):
 
         mobile_group = QGroupBox("اتصال نسخه اندروید")
         mobile_layout = QVBoxLayout(mobile_group)
-        mobile_note = QLabel("برای اتصال گوشی، هر دو دستگاه را به یک شبکه Wi-Fi وصل کنید و کد QR را در برنامه اندروید اسکن کنید. اطلاعات فقط از رایانه به گوشی ارسال می‌شود.")
+        mobile_note = QLabel("برای دریافت اطلاعات از طریق اینترنت، Tailscale را روی رایانه و گوشی نصب کنید و در هر دو با یک حساب وارد شوید. پس از Connected شدن هر دو دستگاه، QR را اسکن کنید. رایانه باید روشن، به اینترنت متصل و برنامه Hesab.Dar باز باشد. اطلاعات فقط از رایانه به گوشی ارسال می‌شود.")
         mobile_note.setWordWrap(True)
         mobile_layout.addWidget(mobile_note)
         pair_button = QPushButton("نمایش QR Code اتصال گوشی")
