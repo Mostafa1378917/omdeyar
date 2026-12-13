@@ -3,6 +3,7 @@ import os
 from calculations import rial, total_amount, line_amount, convert_quantity, unit_price_for_conversion, weighted_average_cost
 import sqlite3
 import smtplib
+import keyring
 import shutil
 import tempfile
 from pathlib import Path
@@ -729,42 +730,41 @@ class Omdeyar(QMainWindow):
         device_form.addRow(note)
         layout.addWidget(device_group)
 
-        backup_group = QGroupBox("پشتیبان‌گیری محلی")
+        backup_group = QGroupBox("پشتیبان‌گیری ایمیلی")
         backup_layout = QVBoxLayout(backup_group)
-        self.backup_enabled = QCheckBox("تهیه خودکار نسخه پشتیبان هنگام باز بودن برنامه")
-        self.backup_enabled.setChecked(self.settings.value("backup/local_enabled", "true") == "true")
+        self.backup_enabled = QCheckBox("ارسال خودکار نسخه پشتیبان به ایمیل هنگام باز بودن برنامه")
+        self.backup_enabled.setChecked(self.settings.value("backup/email_enabled", "true") == "true")
         backup_layout.addWidget(self.backup_enabled)
         self.backup_interval = QComboBox()
         self.backup_interval.addItem("هر روز", 1)
         self.backup_interval.addItem("هر ۳ روز", 3)
         self.backup_interval.addItem("هر هفته", 7)
-        interval = int(self.settings.value("backup/interval_days", 1))
+        interval = int(self.settings.value("backup/email_interval_days", 1))
         self.backup_interval.setCurrentIndex(max(0, self.backup_interval.findData(interval)))
         backup_form = QFormLayout()
-        backup_form.addRow("فاصله پشتیبان‌گیری:", self.backup_interval)
+        backup_form.addRow("فاصله ارسال بکاپ:", self.backup_interval)
+        self.backup_app_password = QLineEdit()
+        self.backup_app_password.setEchoMode(QLineEdit.Password)
+        self.backup_app_password.setPlaceholderText("رمز برنامه گوگل (App Password)")
+        backup_form.addRow("رمز برنامه جیمیل:", self.backup_app_password)
         backup_layout.addLayout(backup_form)
         buttons = QHBoxLayout()
         save = QPushButton("ذخیره تنظیمات")
         save.clicked.connect(self.save_backup_settings)
-        manual = QPushButton("تهیه نسخه پشتیبان همین حالا")
-        manual.clicked.connect(self.save_local_backup)
+        manual = QPushButton("ارسال بکاپ به ایمیل همین حالا")
+        manual.clicked.connect(self.send_email_backup)
         buttons.addWidget(save)
         buttons.addWidget(manual)
         backup_layout.addLayout(buttons)
-        backup_note = QLabel(f"نسخه‌های خودکار در پوشه Backups نگهداری می‌شوند. پیش از هر اجرای برنامه و تغییر ساختار پایگاه داده نیز نسخه محافظتی ساخته می‌شود. مسیر اطلاعات اصلی: {DB_PATH}")
+        backup_note = QLabel(
+            "گیرنده و فرستنده ثابت: Hesab.darbackup1999@gmail.com\n"
+            "برای فعال‌سازی ارسال، رمز برنامه (App Password) حساب گوگل را وارد کنید؛ رمز اصلی جیمیل را وارد نکنید. "
+            "رمز برنامه در مخزن برنامه یا فایل تنظیمات معمولی ذخیره نمی‌شود و در حافظه امن سیستم‌عامل نگهداری می‌شود. "
+            "نسخه‌های محافظتی داخلی پیش از اجرای برنامه و تغییر ساختار پایگاه داده همچنان برای جلوگیری از خرابی حفظ می‌شوند."
+        )
         backup_note.setWordWrap(True)
         backup_layout.addWidget(backup_note)
         layout.addWidget(backup_group)
-
-        cloud_group = QGroupBox("پشتیبان‌گیری ابری و اتصال موبایل")
-        cloud_layout = QVBoxLayout(cloud_group)
-        cloud_note = QLabel("اتصال ابری اختصاصی و پشتیبان‌گیری آنلاین پس از راه‌اندازی حساب سرویس و سرور امن فعال می‌شود. تا آن زمان نسخه‌های محلی نگهداری می‌شوند. رمز ایمیل یا کلید سرور داخل فایل اجرایی برنامه قرار نخواهد گرفت.")
-        cloud_note.setWordWrap(True)
-        cloud_layout.addWidget(cloud_note)
-        status = QLabel("وضعیت سرویس ابری: هنوز پیکربندی نشده")
-        status.setStyleSheet("font-weight: bold; color: #8a641c; padding: 5px;")
-        cloud_layout.addWidget(status)
-        layout.addWidget(cloud_group)
         layout.addStretch()
 
 
@@ -1531,8 +1531,16 @@ class Omdeyar(QMainWindow):
     def save_backup_settings(self):
         self.settings.setValue("store/name", self.store_name.text().strip() or "فروشگاه")
         self.settings.setValue("barcode/enabled", "true" if self.barcode_enabled.isChecked() else "false")
-        self.settings.setValue("backup/local_enabled", "true" if self.backup_enabled.isChecked() else "false")
-        self.settings.setValue("backup/interval_days", self.backup_interval.currentData())
+        self.settings.setValue("backup/email_enabled", "true" if self.backup_enabled.isChecked() else "false")
+        self.settings.setValue("backup/email_interval_days", self.backup_interval.currentData())
+        password = self.backup_app_password.text().replace(" ", "").strip()
+        if password:
+            try:
+                keyring.set_password("Hesab.Dar", "Hesab.darbackup1999@gmail.com", password)
+                self.backup_app_password.clear()
+            except Exception as exc:
+                QMessageBox.critical(self, "ذخیره امن رمز", f"ذخیره رمز در حافظه امن سیستم‌عامل ناموفق بود:\n{exc}")
+                return
         self.settings.sync()
         QMessageBox.information(self, "تنظیمات", "تنظیمات ذخیره شد.")
 
