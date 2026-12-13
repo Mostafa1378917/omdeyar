@@ -87,7 +87,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict:
                 buy = _rial(base_cost * price_factor)
                 sell = _rial(buy * 1.24)
                 wholesale = _rial(buy * 1.16)
-                pack_unit = "کیسه" if unit == "کیلوگرم" else ("گالن" if unit == "لیتر" else "بسته")
+                pack_unit = "کیسه" if unit == "کیلوگرم" else ("بطری" if unit == "لیتر" else "بسته")
                 cur = conn.execute(
                     """INSERT INTO products
                     (name,unit,buy_price,sell_price,wholesale_price,stock,product_type,
