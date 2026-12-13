@@ -1,4 +1,5 @@
 import sys
+import os
 import socket
 import threading
 import time
@@ -28,7 +29,14 @@ from PySide6.QtWidgets import (
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
 APP_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = APP_DIR / "omdeyar.db"
+DEMO_MODE = "--demo" in sys.argv or os.environ.get("HESABDAR_DEMO_MODE") == "1"
+DEFAULT_DB_NAME = "omdeyar_demo.db" if DEMO_MODE else "omdeyar.db"
+DB_PATH = Path(os.environ.get("HESABDAR_DB_PATH", APP_DIR / DEFAULT_DB_NAME))
+os.environ["HESABDAR_DB_PATH"] = str(DB_PATH)
+if DEMO_MODE:
+    os.environ["HESABDAR_DEMO_MODE"] = "1"
+else:
+    os.environ.pop("HESABDAR_DEMO_MODE", None)
 SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
 
 
@@ -113,8 +121,9 @@ def automatic_unit_factor(base_unit, alternate_unit):
 
 
 class Database:
-    def __init__(self):
-        self.conn = sqlite3.connect(DB_PATH)
+    def __init__(self, path=DB_PATH):
+        self.path = Path(path)
+        self.conn = sqlite3.connect(self.path)
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.setup()
 
@@ -257,9 +266,12 @@ class EntryDialog(QDialog):
 class Omdeyar(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.db = Database()
+        self.db = Database(DB_PATH)
+        if DEMO_MODE:
+            from demo_data import seed_demo_data
+            seed_demo_data(self.db.conn)
         self.settings = SETTINGS
-        self.setWindowTitle("Hesab.Dar | مدیریت فروشگاه")
+        self.setWindowTitle("Hesab.Dar | محیط آزمایشی" if DEMO_MODE else "Hesab.Dar | مدیریت فروشگاه")
         self.resize(1280, 820)
         self.setMinimumSize(980, 680)
         icon_path = Path(__file__).with_name("omdeyar.ico")
@@ -308,6 +320,24 @@ class Omdeyar(QMainWindow):
         self.backup_timer.timeout.connect(self.check_scheduled_backup)
         self.backup_timer.start(60_000)
         self.check_scheduled_backup()
+
+    def launch_demo_mode(self):
+        """Open a second app instance against a dedicated demo-only SQLite database."""
+        try:
+            env = os.environ.copy()
+            env["HESABDAR_DB_PATH"] = str(APP_DIR / "omdeyar_demo.db")
+            env["HESABDAR_DEMO_MODE"] = "1"
+            if getattr(sys, "frozen", False):
+                command = [sys.executable, "--demo"]
+            else:
+                command = [sys.executable, str(Path(__file__).resolve()), "--demo"]
+            subprocess.Popen(command, cwd=str(APP_DIR), env=env)
+            QMessageBox.information(
+                self, "محیط آزمایشی",
+                "نسخه آزمایشی در پنجره‌ای جدا باز می‌شود. اطلاعات آن در فایل omdeyar_demo.db ذخیره می‌شود و با اطلاعات واقعی فروشگاه مشترک نیست."
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "خطا", f"اجرای محیط آزمایشی ممکن نشد: {exc}")
 
     def show_mobile_pairing(self):
         """Start the read-only API and create a QR code for the private Tailscale network."""
@@ -487,9 +517,12 @@ class Omdeyar(QMainWindow):
         welcome = QGroupBox()
         welcome.setObjectName("welcomeCard")
         welcome_layout = QVBoxLayout(welcome)
-        welcome_title = QLabel("مرکز کنترل فروشگاه")
+        welcome_title = QLabel("مرکز کنترل فروشگاه — محیط آزمایشی" if DEMO_MODE else "مرکز کنترل فروشگاه")
         welcome_title.setStyleSheet("font-size: 16pt; font-weight: bold; color: #174f36;")
-        welcome_subtitle = QLabel("نمای کلی موجودی، مشتریان و عملکرد فروش روز جاری")
+        welcome_subtitle = QLabel(
+            "تمام اطلاعات این نسخه ساختگی است؛ ۲۰۰ کالا، ۱۰۰ پخش‌کننده، ۵۰ مشتری و ۲۰۰ فاکتور برای آزمایش."
+            if DEMO_MODE else "نمای کلی موجودی، مشتریان و عملکرد فروش روز جاری"
+        )
         welcome_subtitle.setStyleSheet("font-size: 9pt; color: #60766a;")
         welcome_layout.addWidget(welcome_title)
         welcome_layout.addWidget(welcome_subtitle)
@@ -769,6 +802,21 @@ class Omdeyar(QMainWindow):
         barcode_note.setWordWrap(True)
         device_form.addRow(barcode_note)
         layout.addWidget(group)
+
+        demo_group = QGroupBox("محیط آزمایشی عمده‌یار")
+        demo_layout = QVBoxLayout(demo_group)
+        if DEMO_MODE:
+            demo_note = QLabel("این پنجره به پایگاه داده جداگانه آزمایشی متصل است. هیچ‌کدام از تغییرات اینجا روی اطلاعات واقعی فروشگاه اثر نمی‌گذارد.")
+            demo_button = QPushButton("در حال استفاده از محیط آزمایشی")
+            demo_button.setEnabled(False)
+        else:
+            demo_note = QLabel("با اجرای محیط آزمایشی، یک نسخه جداگانه از برنامه با ۲۰۰ کالای ساختگی، ۱۰۰ پخش‌کننده، ۵۰ مشتری، ۱۰۰ فاکتور خرید و ۱۰۰ فاکتور فروش باز می‌شود. داده‌های واقعی شما دست‌نخورده می‌ماند.")
+            demo_button = QPushButton("اجرای محیط آزمایشی و مشاهده فاکتورها")
+            demo_button.clicked.connect(self.launch_demo_mode)
+        demo_note.setWordWrap(True)
+        demo_layout.addWidget(demo_note)
+        demo_layout.addWidget(demo_button)
+        layout.addWidget(demo_group)
 
         mobile_group = QGroupBox("اتصال نسخه اندروید")
         mobile_layout = QVBoxLayout(mobile_group)
