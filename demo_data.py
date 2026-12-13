@@ -92,7 +92,7 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict:
                     """INSERT INTO products
                     (name,unit,buy_price,sell_price,wholesale_price,stock,product_type,
                      pack_unit,units_per_pack,packs_per_carton,is_active)
-                    VALUES(?,?,?,?,?,0,?,?,?,1,1)""",
+                    VALUES(?,?,?,?,?,0,?,?,?,6,1)""",
                     (name, unit, buy, sell, wholesale,
                      "عددی" if unit == "عدد" else ("حجمی" if unit == "لیتر" else "وزنی"),
                      pack_unit, pack_factor),
