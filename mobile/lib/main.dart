@@ -34,7 +34,15 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   Timer? timer;
   int tab = 0;
 
-  static const endpoints = ['/api/v1/dashboard', '/api/v1/products', '/api/v1/customers', '/api/v1/sales', '/api/v1/purchases', '/api/v1/accounts', '/api/v1/transactions'];
+  static const endpoints = [
+    '/api/v1/dashboard',
+    '/api/v1/products',
+    '/api/v1/customers',
+    '/api/v1/sales',
+    '/api/v1/purchases',
+    '/api/v1/accounts',
+    '/api/v1/transactions',
+  ];
 
   @override
   void initState() {
@@ -62,7 +70,9 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     for (final path in endpoints) {
       final raw = prefs.getString('cache:$path');
       if (raw != null) {
-        try { cache[path] = jsonDecode(raw); } catch (_) {}
+        try {
+          cache[path] = jsonDecode(raw);
+        } catch (_) {}
       }
     }
     final stamp = prefs.getString('last_sync');
@@ -76,13 +86,21 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Future<void> refreshAll() async {
     if (baseUrl.isEmpty || token.isEmpty || loading) return;
-    setState(() { loading = true; error = ''; });
+    setState(() {
+      loading = true;
+      error = '';
+    });
     final prefs = await SharedPreferences.getInstance();
     try {
       for (final path in endpoints) {
-        final uri = Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path');
-        final response = await http.get(uri, headers: {'Authorization': 'Bearer $token'}).timeout(const Duration(seconds: 15));
-        if (response.statusCode != 200) throw Exception('پاسخ سرور برای $path: ${response.statusCode}');
+        final uri = Uri.parse('\${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path');
+        final response = await http.get(
+          uri,
+          headers: {'Authorization': 'Bearer $token'},
+        ).timeout(const Duration(seconds: 15));
+        if (response.statusCode != 200) {
+          throw Exception('پاسخ سرور برای $path: \${response.statusCode}');
+        }
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         cache[path] = data;
         await prefs.setString('cache:$path', jsonEncode(data));
@@ -92,27 +110,41 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     } catch (e) {
       error = 'اتصال برقرار نشد؛ اطلاعات ذخیره‌شده نمایش داده می‌شود. $e';
     } finally {
-      if (mounted) setState(() { loading = false; });
+      if (mounted) setState(() => loading = false);
     }
   }
 
   Future<void> openSettings() async {
     final serverController = TextEditingController(text: baseUrl);
     final tokenController = TextEditingController(text: token);
-    final saved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('اتصال خصوصی Tailscale'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: serverController, decoration: const InputDecoration(labelText: 'آدرس رایانه', hintText: 'http://100.x.x.x:8765'), keyboardType: TextInputType.url),
-        const SizedBox(height: 12),
-        TextField(controller: tokenController, decoration: const InputDecoration(labelText: 'توکن دسترسی'), obscureText: true),
-        const SizedBox(height: 8),
-        const Text('برای اتصال از طریق اینترنت، Tailscale باید روی گوشی و رایانه نصب، با یک حساب مشترک وارد و Connected باشد. اتصال QR در تنظیمات رایانه انجام می‌شود.', style: TextStyle(fontSize: 12)),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('انصراف')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('ذخیره')),
-      ],
-    ));
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('اتصال خصوصی Tailscale'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: serverController,
+            decoration: const InputDecoration(labelText: 'آدرس رایانه', hintText: 'http://100.x.x.x:8765'),
+            keyboardType: TextInputType.url,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: tokenController,
+            decoration: const InputDecoration(labelText: 'توکن دسترسی'),
+            obscureText: true,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'برای اتصال از طریق اینترنت، Tailscale باید روی گوشی و رایانه نصب، با یک حساب مشترک وارد و Connected باشد. اتصال QR در تنظیمات رایانه انجام می‌شود.',
+            style: TextStyle(fontSize: 12),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('ذخیره')),
+        ],
+      ),
+    );
     if (saved == true) {
       baseUrl = serverController.text.trim();
       token = tokenController.text.trim();
@@ -143,21 +175,29 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
               if (value == null || value.isEmpty) return;
               try {
                 final data = jsonDecode(value) as Map<String, dynamic>;
-                if (data['type'] != 'hesabdar_pair' || data['version'] != 2 || data['network'] != 'tailscale') return;
+                if (data['type'] != 'hesabdar_pair' ||
+                    data['version'] != 2 ||
+                    data['network'] != 'tailscale') return;
                 final url = data['url'] as String?;
                 final accessToken = data['token'] as String?;
                 final parsed = Uri.tryParse(url ?? '');
                 final octets = parsed?.host.split('.') ?? <String>[];
                 final secondOctet = octets.length == 4 ? int.tryParse(octets[1]) : null;
-                final validTailnetIp = octets.length == 4 && octets[0] == '100' &&
-                    secondOctet != null && secondOctet >= 64 && secondOctet <= 127 &&
+                final validTailnetIp = octets.length == 4 &&
+                    octets[0] == '100' &&
+                    secondOctet != null &&
+                    secondOctet >= 64 &&
+                    secondOctet <= 127 &&
                     octets.every((part) {
                       final number = int.tryParse(part);
                       return number != null && number >= 0 && number <= 255;
                     });
-                if (parsed == null || parsed.host.isEmpty ||
+                if (parsed == null ||
+                    parsed.host.isEmpty ||
                     (parsed.scheme != 'http' && parsed.scheme != 'https') ||
-                    !validTailnetIp || accessToken == null || accessToken.isEmpty) return;
+                    !validTailnetIp ||
+                    accessToken == null ||
+                    accessToken.isEmpty) return;
                 handled = true;
                 Navigator.of(dialogContext).pop(value);
               } catch (_) {
@@ -182,7 +222,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       baseUrl = nextUrl;
       token = nextToken;
       timer?.cancel();
-      if (mounted) setState(() { error = ''; });
+      if (mounted) setState(() => error = '');
       await refreshAll();
       timer = Timer.periodic(const Duration(hours: 1), (_) => refreshAll());
       if (mounted) {
@@ -207,3 +247,173 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
       out.write(s[i]);
     }
+    return '\${n < 0 ? '-' : ''}$out ریال';
+  }
+
+  List<dynamic> listAt(String path) =>
+      cache[path] is List ? cache[path] as List : const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [_dashboard(), _products(), _customers(), _sales(), _purchases()];
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Hesab.Dar'),
+          actions: [
+            IconButton(onPressed: scanAndPair, tooltip: 'اتصال با QR Code', icon: const Icon(Icons.qr_code_scanner)),
+            IconButton(
+              onPressed: loading ? null : refreshAll,
+              icon: loading
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.sync),
+            ),
+            IconButton(onPressed: openSettings, icon: const Icon(Icons.settings)),
+          ],
+        ),
+        body: Column(children: [
+          if (error.isNotEmpty)
+            MaterialBanner(
+              content: Text(error, style: const TextStyle(fontSize: 12)),
+              actions: [TextButton(onPressed: refreshAll, child: const Text('تلاش مجدد'))],
+            ),
+          if (lastSync != null)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                'آخرین دریافت: \${lastSync!.toLocal().toString().substring(0, 16)}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          Expanded(child: pages[tab]),
+        ]),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (v) => setState(() => tab = v),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'داشبورد'),
+            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'کالاها'),
+            NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتریان'),
+            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'فروش‌ها'),
+            NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), label: 'خریدها'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _dashboard() {
+    final d = cache['/api/v1/dashboard'] as Map<String, dynamic>?;
+    if (d == null) {
+      return _empty('برای دریافت اطلاعات، Tailscale را روی هر دو دستگاه فعال کنید و QR اتصال را از تنظیمات نسخه ویندوز اسکن کنید.');
+    }
+    final cards = [
+      ('فروش امروز', rial(d['today_sales_total_rial']), Icons.point_of_sale),
+      ('تعداد فاکتور امروز', '\${d['today_sales_count'] ?? 0}', Icons.receipt),
+      ('تعداد کالا', '\${d['active_products'] ?? 0}', Icons.inventory),
+      ('مشتریان', '\${d['customers'] ?? 0}', Icons.people),
+      ('مطالبات از مشتریان', rial(d['customer_receivables_rial']), Icons.account_balance_wallet),
+      ('بدهی به تأمین‌کنندگان', rial(d['supplier_payables_rial']), Icons.payments),
+      ('کالاهای ناموجود', '\${d['out_of_stock_products'] ?? 0}', Icons.warning_amber),
+    ];
+    return RefreshIndicator(
+      onRefresh: refreshAll,
+      child: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: cards.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              childAspectRatio: 1.45,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+            ),
+            itemBuilder: (_, i) {
+              final c = cards[i];
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Icon(c.$3, color: Theme.of(context).colorScheme.primary),
+                      Text(c.$1, style: const TextStyle(fontSize: 12)),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(c.$2, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _products() => _genericList('/api/v1/products', (m) => [
+    m['name'] ?? '',
+    '\${m['stock'] ?? 0} \${m['unit'] ?? ''}',
+    'عمده: \${rial(m['wholesale_price'])}',
+    'خرده: \${rial(m['sell_price'])}',
+  ]);
+
+  Widget _customers() => _genericList('/api/v1/customers', (m) => [
+    m['name'] ?? '',
+    m['phone'] ?? '',
+    'مانده: \${rial(m['balance'])}',
+  ]);
+
+  Widget _sales() => _genericList('/api/v1/sales', (m) => [
+    'فاکتور شماره \${m['id']}',
+    m['customer_name'] ?? '',
+    'مبلغ: \${rial(m['total'])}',
+    'باقی‌مانده: \${rial(m['remaining'])}',
+    m['created_at'] ?? '',
+  ]);
+
+  Widget _purchases() => _genericList('/api/v1/purchases', (m) => [
+    'فاکتور خرید شماره \${m['id']}',
+    m['supplier_name'] ?? '',
+    'مبلغ: \${rial(m['total'])}',
+    'باقی‌مانده: \${rial(m['remaining'])}',
+    m['created_at'] ?? '',
+  ]);
+
+  Widget _genericList(String path, List<String> Function(Map<String, dynamic>) fields) {
+    final items = listAt(path);
+    if (items.isEmpty) return _empty('اطلاعاتی برای نمایش وجود ندارد یا هنوز دریافت نشده است.');
+    return RefreshIndicator(
+      onRefresh: refreshAll,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(12),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) {
+          final m = Map<String, dynamic>.from(items[i] as Map);
+          final lines = fields(m);
+          return ListTile(
+            title: Text(lines.first, style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(lines.skip(1).where((s) => s.isNotEmpty).join('\n')),
+            isThreeLine: lines.length > 2,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _empty(String message) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(message, textAlign: TextAlign.center),
+    ),
+  );
+}
