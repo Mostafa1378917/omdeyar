@@ -1695,7 +1695,7 @@ class Omdeyar(QMainWindow):
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv)
+    app = QApplication([arg for arg in sys.argv if arg != '--demo'])
     app.setLayoutDirection(Qt.RightToLeft)
     window = Omdeyar()
     window.show()
