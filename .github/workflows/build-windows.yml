@@ -2,6 +2,14 @@ name: Build Windows EXE
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "main.py"
+      - "mobile_api.py"
+      - "calculations.py"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/build-windows.yml"
   push:
     branches: [main]
     paths:
