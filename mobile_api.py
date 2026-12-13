@@ -136,6 +136,15 @@ def sales(limit: int = Query(default=100, ge=1, le=500)):
            ORDER BY s.id DESC LIMIT ?""", (limit,)
     )
 
+@app.get("/api/v1/purchases", dependencies=[Depends(authorize)])
+def purchases(limit: int = Query(default=100, ge=1, le=500)):
+    return db_rows(
+        """SELECT p.id, COALESCE(s.name,'تأمین‌کننده نقدی') AS supplier_name,
+                  p.total,p.paid,(p.total-p.paid) AS remaining,p.created_at
+           FROM purchases p LEFT JOIN suppliers s ON s.id=p.supplier_id
+           ORDER BY p.id DESC LIMIT ?""", (limit,)
+    )
+
 @app.get("/api/v1/sales/{sale_id}", dependencies=[Depends(authorize)])
 def sale_detail(sale_id: int):
     heads = db_rows(
