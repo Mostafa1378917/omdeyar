@@ -36,7 +36,8 @@ BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 # Demo databases are never restored automatically; a fresh installation starts empty.
 os.environ["HESABDAR_DB_PATH"] = str(DB_PATH)
-SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
+_settings_file = os.environ.get("HESABDAR_SETTINGS_FILE")
+SETTINGS = QSettings(_settings_file, QSettings.IniFormat) if _settings_file else QSettings("Omdeyar", "OmdeyarDesktop")
 
 
 def money(value):
