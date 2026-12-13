@@ -7,6 +7,7 @@ from pathlib import Path
 _TEST_APP_DIR = Path(tempfile.mkdtemp(prefix="omdeyar-smoke-"))
 os.environ["HESABDAR_APP_DIR"] = str(_TEST_APP_DIR)
 os.environ["HESABDAR_DB_PATH"] = str(_TEST_APP_DIR / "test.db")
+os.environ["HESABDAR_SETTINGS_FILE"] = str(_TEST_APP_DIR / "settings.ini")
 os.environ["HESABDAR_DISABLE_SCHEDULED_BACKUP"] = "1"
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
