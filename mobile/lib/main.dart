@@ -169,7 +169,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           width: 300,
           height: 300,
           child: MobileScanner(
-            errorBuilder: (context, exception) {
+            errorBuilder: (context, exception, child) {
               final details = exception.errorDetails;
               final message = [
                 'خطای دوربین: ${exception.errorCode.name}',
