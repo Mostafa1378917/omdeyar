@@ -1557,41 +1557,72 @@ class Omdeyar(QMainWindow):
             dest.close()
         return target
 
-    def save_local_backup(self):
+    def send_email_backup(self):
         try:
-            backup = self.create_backup()
-            path, _ = QFileDialog.getSaveFileName(self, "ذخیره نسخه پشتیبان", str(backup), "Database (*.db)")
-            if path:
-                shutil.copy2(backup, path)
-                QMessageBox.information(self, "پشتیبان", f"نسخه پشتیبان با موفقیت ذخیره شد:\n{path}")
-            else:
-                QMessageBox.information(self, "پشتیبان", f"نسخه پشتیبان در این مسیر ساخته شد:\n{backup}")
+            self.save_backup_settings_silently()
+            self._send_email_backup()
+            QMessageBox.information(
+                self, "پشتیبان‌گیری",
+                "نسخه پشتیبان با موفقیت به ایمیل ثابت ارسال شد:\nHesab.darbackup1999@gmail.com"
+            )
         except Exception as exc:
-            QMessageBox.critical(self, "خطا در پشتیبان‌گیری", str(exc))
+            QMessageBox.critical(self, "خطا در ارسال بکاپ", str(exc))
+
+    def save_backup_settings_silently(self):
+        self.settings.setValue("backup/email_enabled", "true" if self.backup_enabled.isChecked() else "false")
+        self.settings.setValue("backup/email_interval_days", self.backup_interval.currentData())
+        password = self.backup_app_password.text().replace(" ", "").strip()
+        if password:
+            keyring.set_password("Hesab.Dar", "Hesab.darbackup1999@gmail.com", password)
+            self.backup_app_password.clear()
+        self.settings.sync()
+
+    def _send_email_backup(self):
+        password = keyring.get_password("Hesab.Dar", "Hesab.darbackup1999@gmail.com")
+        if not password:
+            raise RuntimeError(
+                "ابتدا رمز برنامه جیمیل (App Password) حساب "
+                "Hesab.darbackup1999@gmail.com را در تنظیمات وارد و ذخیره کنید."
+            )
+        backup = self.create_backup()
+        message = EmailMessage()
+        message["Subject"] = f"Hesab.Dar backup - {datetime.now():%Y-%m-%d %H:%M}"
+        message["From"] = "Hesab.darbackup1999@gmail.com"
+        message["To"] = "Hesab.darbackup1999@gmail.com"
+        message.set_content(
+            "نسخه پشتیبان نرم‌افزار Hesab.Dar در پیوست قرار دارد.\n"
+            f"زمان تهیه: {datetime.now():%Y-%m-%d %H:%M:%S}"
+        )
+        message.add_attachment(
+            backup.read_bytes(),
+            maintype="application",
+            subtype="octet-stream",
+            filename=backup.name
+        )
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+            smtp.login("Hesab.darbackup1999@gmail.com", password)
+            smtp.send_message(message)
 
     def check_scheduled_backup(self):
-        if self.settings.value("backup/local_enabled", "true") != "true":
+        if self.settings.value("backup/email_enabled", "true") != "true":
             return
-        last = self.settings.value("backup/local_last", "")
+        last = self.settings.value("backup/email_last_attempt", "")
         try:
             last_dt = datetime.fromisoformat(last) if last else datetime.min
         except ValueError:
             last_dt = datetime.min
-        interval = int(self.settings.value("backup/interval_days", 1))
+        interval = int(self.settings.value("backup/email_interval_days", 1))
         if datetime.now() - last_dt < timedelta(days=interval):
             return
+        self.settings.setValue("backup/email_last_attempt", datetime.now().isoformat(timespec="seconds"))
+        self.settings.sync()
         try:
-            self.create_backup()
-            self.settings.setValue("backup/local_last", datetime.now().isoformat(timespec="seconds"))
+            self._send_email_backup()
+            self.settings.setValue("backup/email_last_success", datetime.now().isoformat(timespec="seconds"))
             self.settings.sync()
-            backups = sorted(BACKUP_DIR.glob("hesab-dar-*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
-            for old in backups[30:]:
-                try:
-                    old.unlink()
-                except OSError:
-                    pass
         except Exception as exc:
-            QMessageBox.warning(self, "پشتیبان‌گیری خودکار", f"تهیه نسخه پشتیبان ناموفق بود:\n{exc}")
+            QMessageBox.warning(self, "پشتیبان‌گیری ایمیلی", f"ارسال خودکار بکاپ انجام نشد:\n{exc}")
+
 
 
 if __name__ == "__main__":
