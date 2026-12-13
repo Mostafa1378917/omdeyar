@@ -169,6 +169,25 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
           width: 300,
           height: 300,
           child: MobileScanner(
+            errorBuilder: (context, exception) {
+              final details = exception.errorDetails;
+              final message = [
+                'خطای دوربین: ${exception.errorCode.name}',
+                if (details?.code != null) 'کد سیستم: ${details!.code}',
+                if (details?.message != null) 'پیام: ${details!.message}',
+                if (details?.details != null) 'جزئیات: ${details!.details}',
+              ].join('\\n');
+              return Container(
+                color: Colors.black,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                ),
+              );
+            },
             onDetect: (capture) {
               if (handled || capture.barcodes.isEmpty) return;
               final value = capture.barcodes.first.rawValue;
