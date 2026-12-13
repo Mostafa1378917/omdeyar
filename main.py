@@ -37,7 +37,7 @@ if DEMO_MODE:
     os.environ["HESABDAR_DEMO_MODE"] = "1"
 else:
     os.environ.pop("HESABDAR_DEMO_MODE", None)
-SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
+SETTINGS = QSettings("Omdeyar", "OmdeyarDesktopDemo" if DEMO_MODE else "OmdeyarDesktop")
 
 
 def money(value):
