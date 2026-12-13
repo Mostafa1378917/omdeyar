@@ -147,9 +147,17 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
                 final url = data['url'] as String?;
                 final accessToken = data['token'] as String?;
                 final parsed = Uri.tryParse(url ?? '');
+                final octets = parsed?.host.split('.') ?? <String>[];
+                final secondOctet = octets.length == 4 ? int.tryParse(octets[1]) : null;
+                final validTailnetIp = octets.length == 4 && octets[0] == '100' &&
+                    secondOctet != null && secondOctet >= 64 && secondOctet <= 127 &&
+                    octets.every((part) {
+                      final number = int.tryParse(part);
+                      return number != null && number >= 0 && number <= 255;
+                    });
                 if (parsed == null || parsed.host.isEmpty ||
                     (parsed.scheme != 'http' && parsed.scheme != 'https') ||
-                    !RegExp(r'^100\\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]{1,3}\\.[0-9]{1,3}
+                    !validTailnetIp || accessToken == null || accessToken.isEmpty) return;
                 handled = true;
                 Navigator.of(dialogContext).pop(value);
               } catch (_) {
