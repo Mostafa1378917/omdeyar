@@ -29,16 +29,13 @@ from PySide6.QtWidgets import (
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
 APP_DIR.mkdir(parents=True, exist_ok=True)
-DEMO_MODE = "--demo" in sys.argv or os.environ.get("HESABDAR_DEMO_MODE") == "1"
-DEFAULT_DB_NAME = "omdeyar_demo.db" if DEMO_MODE else "omdeyar.db"
-DB_PATH = Path(os.environ.get("HESABDAR_DB_PATH", APP_DIR / DEFAULT_DB_NAME))
-MOBILE_API_PORT = 8766 if DEMO_MODE else 8765
+DEFAULT_DB_PATH = APP_DIR / "omdeyar.db"
+_requested_db_path = Path(os.environ.get("HESABDAR_DB_PATH", DEFAULT_DB_PATH)).expanduser()
+DB_PATH = _requested_db_path if _requested_db_path.exists() or not DEFAULT_DB_PATH.exists() else DEFAULT_DB_PATH
+BACKUP_DIR = APP_DIR / "Backups"
+BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 os.environ["HESABDAR_DB_PATH"] = str(DB_PATH)
-if DEMO_MODE:
-    os.environ["HESABDAR_DEMO_MODE"] = "1"
-else:
-    os.environ.pop("HESABDAR_DEMO_MODE", None)
-SETTINGS = QSettings("Omdeyar", "OmdeyarDesktopDemo" if DEMO_MODE else "OmdeyarDesktop")
+SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
 
 
 def money(value):
@@ -97,6 +94,9 @@ def setup_searchable_combo(combo):
     combo.setEditable(True)
     combo.setInsertPolicy(QComboBox.NoInsert)
     combo.setMaxVisibleItems(12)
+    combo.setCurrentIndex(-1)
+    combo.lineEdit().clear()
+    combo.lineEdit().setPlaceholderText("نام کالا را تایپ کنید تا پیشنهادها نمایش داده شود")
     completer = QCompleter(combo.model(), combo)
     completer.setCompletionMode(QCompleter.PopupCompletion)
     completer.setFilterMode(Qt.MatchContains)
@@ -124,9 +124,37 @@ def automatic_unit_factor(base_unit, alternate_unit):
 class Database:
     def __init__(self, path=DB_PATH):
         self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.exists() and self.path.stat().st_size:
+            self.create_pre_migration_snapshot()
         self.conn = sqlite3.connect(self.path)
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.setup()
+
+    def create_pre_migration_snapshot(self):
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        target = BACKUP_DIR / f"pre-start-{stamp}.db"
+        source = sqlite3.connect(str(self.path))
+        try:
+            integrity = source.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise RuntimeError(f"پایگاه داده اصلی سالم نیست؛ برای جلوگیری از آسیب، برنامه آن را تغییر نداد. مسیر: {self.path}")
+            destination = sqlite3.connect(str(target))
+            try:
+                source.backup(destination)
+                check = destination.execute("PRAGMA integrity_check").fetchone()
+                if not check or check[0] != "ok":
+                    raise RuntimeError("تهیه نسخه پشتیبان پیش از اجرا تأیید نشد.")
+            finally:
+                destination.close()
+        finally:
+            source.close()
+        snapshots = sorted(BACKUP_DIR.glob("pre-start-*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in snapshots[20:]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
 
     def setup(self):
         self.conn.executescript("""
@@ -268,11 +296,8 @@ class Omdeyar(QMainWindow):
     def __init__(self):
         super().__init__()
         self.db = Database(DB_PATH)
-        if DEMO_MODE:
-            from demo_data import seed_demo_data
-            seed_demo_data(self.db.conn)
         self.settings = SETTINGS
-        self.setWindowTitle("Hesab.Dar | محیط آزمایشی" if DEMO_MODE else "Hesab.Dar | مدیریت فروشگاه")
+        self.setWindowTitle("Hesab.Dar | مدیریت فروشگاه")
         self.resize(1280, 820)
         self.setMinimumSize(980, 680)
         icon_path = Path(__file__).with_name("omdeyar.ico")
@@ -321,24 +346,6 @@ class Omdeyar(QMainWindow):
         self.backup_timer.timeout.connect(self.check_scheduled_backup)
         self.backup_timer.start(60_000)
         self.check_scheduled_backup()
-
-    def launch_demo_mode(self):
-        """Open a second app instance against a dedicated demo-only SQLite database."""
-        try:
-            env = os.environ.copy()
-            env["HESABDAR_DB_PATH"] = str(APP_DIR / "omdeyar_demo.db")
-            env["HESABDAR_DEMO_MODE"] = "1"
-            if getattr(sys, "frozen", False):
-                command = [sys.executable, "--demo"]
-            else:
-                command = [sys.executable, str(Path(__file__).resolve()), "--demo"]
-            subprocess.Popen(command, cwd=str(APP_DIR), env=env)
-            QMessageBox.information(
-                self, "محیط آزمایشی",
-                "نسخه آزمایشی در پنجره‌ای جدا باز می‌شود. اطلاعات آن در فایل omdeyar_demo.db ذخیره می‌شود و با اطلاعات واقعی فروشگاه مشترک نیست."
-            )
-        except Exception as exc:
-            QMessageBox.critical(self, "خطا", f"اجرای محیط آزمایشی ممکن نشد: {exc}")
 
     def show_mobile_pairing(self):
         """Start the read-only API and create a QR code for the private Tailscale network."""
@@ -518,12 +525,9 @@ class Omdeyar(QMainWindow):
         welcome = QGroupBox()
         welcome.setObjectName("welcomeCard")
         welcome_layout = QVBoxLayout(welcome)
-        welcome_title = QLabel("مرکز کنترل فروشگاه — محیط آزمایشی" if DEMO_MODE else "مرکز کنترل فروشگاه")
+        welcome_title = QLabel("مرکز کنترل فروشگاه")
         welcome_title.setStyleSheet("font-size: 16pt; font-weight: bold; color: #174f36;")
-        welcome_subtitle = QLabel(
-            "تمام اطلاعات این نسخه ساختگی است؛ ۲۰۰ کالا، ۱۰۰ پخش‌کننده، ۵۰ مشتری و ۲۰۰ فاکتور برای آزمایش."
-            if DEMO_MODE else "نمای کلی موجودی، مشتریان و عملکرد فروش روز جاری"
-        )
+        welcome_subtitle = QLabel("نمای کلی موجودی، مشتریان و عملکرد فروش روز جاری")
         welcome_subtitle.setStyleSheet("font-size: 9pt; color: #60766a;")
         welcome_layout.addWidget(welcome_title)
         welcome_layout.addWidget(welcome_subtitle)
@@ -646,6 +650,7 @@ class Omdeyar(QMainWindow):
         self.purchase_supplier = QComboBox()
         self.purchase_product = QComboBox()
         setup_searchable_combo(self.purchase_product)
+        self.purchase_product.lineEdit().returnPressed.connect(self.add_purchase_item)
         self.purchase_new_product = QPushButton("＋ کالای جدید")
         self.purchase_new_product.setIcon(self.style().standardIcon(QStyle.SP_FileDialogNewFolder))
         self.purchase_new_product.setToolTip("تعریف کالا بدون خروج از صفحه ثبت خرید")
@@ -719,6 +724,7 @@ class Omdeyar(QMainWindow):
         self.sale_cart = []
         self.sale_product = QComboBox()
         setup_searchable_combo(self.sale_product)
+        self.sale_product.lineEdit().returnPressed.connect(self.add_sale_item)
         self.sale_barcode_input = QLineEdit()
         self.sale_barcode_input.setPlaceholderText("اسکن بارکد کالا و فشردن خودکار Enter توسط بارکدخوان")
         self.sale_barcode_input.returnPressed.connect(self.handle_barcode_scan)
@@ -1696,7 +1702,7 @@ class Omdeyar(QMainWindow):
 
 
 if __name__ == "__main__":
-    app = QApplication([arg for arg in sys.argv if arg != '--demo'])
+    app = QApplication(sys.argv)
     app.setLayoutDirection(Qt.RightToLeft)
     window = Omdeyar()
     window.show()
