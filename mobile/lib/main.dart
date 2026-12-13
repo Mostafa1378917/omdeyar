@@ -34,7 +34,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   Timer? timer;
   int tab = 0;
 
-  static const endpoints = ['/api/v1/dashboard', '/api/v1/products', '/api/v1/customers', '/api/v1/sales', '/api/v1/accounts', '/api/v1/transactions'];
+  static const endpoints = ['/api/v1/dashboard', '/api/v1/products', '/api/v1/customers', '/api/v1/sales', '/api/v1/purchases', '/api/v1/accounts', '/api/v1/transactions'];
 
   @override
   void initState() {
@@ -214,7 +214,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_dashboard(), _products(), _customers(), _sales()];
+    final pages = [_dashboard(), _products(), _customers(), _sales(), _purchases()];
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       appBar: AppBar(title: const Text('Hesab.Dar'), actions: [
         IconButton(onPressed: scanAndPair, tooltip: 'اتصال با QR Code', icon: const Icon(Icons.qr_code_scanner)),
@@ -231,6 +231,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
         NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'کالاها'),
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتریان'),
         NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'فروش‌ها'),
+        NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), label: 'خریدها'),
       ]),
     ));
   }
@@ -268,6 +269,11 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
   ]);
   Widget _sales() => _genericList('/api/v1/sales', (m) => [
     'فاکتور شماره ${m['id']}', m['customer_name'] ?? '',
+    'مبلغ: ${rial(m['total'])}', 'باقی‌مانده: ${rial(m['remaining'])}', m['created_at'] ?? ''
+  ]);
+
+  Widget _purchases() => _genericList('/api/v1/purchases', (m) => [
+    'فاکتور خرید شماره ${m['id']}', m['supplier_name'] ?? '',
     'مبلغ: ${rial(m['total'])}', 'باقی‌مانده: ${rial(m['remaining'])}', m['created_at'] ?? ''
   ]);
 
