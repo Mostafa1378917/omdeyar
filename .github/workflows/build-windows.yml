@@ -11,7 +11,7 @@ on:
       - "requirements.txt"
       - ".github/workflows/build-windows.yml"
   push:
-    branches: [main, "fix/**"]
+    branches: [main]
     paths:
       - "main.py"
       - "mobile_api.py"
