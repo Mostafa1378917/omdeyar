@@ -21,17 +21,23 @@ from PySide6.QtWidgets import (
     QHeaderView, QSpinBox, QGroupBox, QCheckBox, QFileDialog, QCompleter, QStyle
 )
 
-APP_DIR = Path.home() / "Documents" / "Omdeyar"
+# Allow isolated app/data directories for automated tests and portable deployments.
+APP_DIR = Path(os.environ.get("HESABDAR_APP_DIR", Path.home() / "Documents" / "Omdeyar")).expanduser()
 APP_DIR.mkdir(parents=True, exist_ok=True)
 DEFAULT_DB_PATH = APP_DIR / "omdeyar.db"
-_requested_db_path = Path(os.environ.get("HESABDAR_DB_PATH", DEFAULT_DB_PATH)).expanduser()
-DB_PATH = _requested_db_path if _requested_db_path.exists() or not DEFAULT_DB_PATH.exists() else DEFAULT_DB_PATH
+# An explicit database path is authoritative, even when the file does not exist yet.
+# Falling back to a user's real database when a test path is new is unsafe.
+if os.environ.get("HESABDAR_DB_PATH"):
+    DB_PATH = Path(os.environ["HESABDAR_DB_PATH"]).expanduser()
+else:
+    DB_PATH = DEFAULT_DB_PATH
 BACKUP_DIR = APP_DIR / "Backups"
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
 # Demo databases are never restored automatically; a fresh installation starts empty.
 os.environ["HESABDAR_DB_PATH"] = str(DB_PATH)
-SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
+_settings_file = os.environ.get("HESABDAR_SETTINGS_FILE")
+SETTINGS = QSettings(_settings_file, QSettings.IniFormat) if _settings_file else QSettings("Omdeyar", "OmdeyarDesktop")
 
 
 def money(value):
@@ -194,8 +200,11 @@ class Database:
             self.conn.execute("UPDATE products SET buy_price=buy_price*10, sell_price=sell_price*10, wholesale_price=wholesale_price*10")
             self.conn.execute("UPDATE customers SET balance=balance*10")
             self.conn.execute("UPDATE suppliers SET balance=balance*10")
+            self.conn.execute("UPDATE purchases SET total=total*10, paid=paid*10")
+            self.conn.execute("UPDATE purchase_items SET unit_cost=unit_cost*10")
             self.conn.execute("UPDATE sales SET total=total*10, paid=paid*10")
             self.conn.execute("UPDATE sale_items SET unit_price=unit_price*10")
+            self.conn.execute("UPDATE account_transactions SET amount=amount*10")
             self.conn.execute("INSERT INTO app_meta(key,value) VALUES('currency_rial_migration_v1','done')")
         # مانده‌های قدیمی را به‌عنوان مانده افتتاحیه وارد دفتر گردش می‌کنیم.
         opening = self.conn.execute("SELECT value FROM app_meta WHERE key='account_opening_ledger_v1'").fetchone()
@@ -338,10 +347,11 @@ class Omdeyar(QMainWindow):
         self.build_settings()
         self.build_help()
         self.refresh_all()
-        self.backup_timer = QTimer(self)
-        self.backup_timer.timeout.connect(self.check_scheduled_backup)
-        self.backup_timer.start(60_000)
-        self.check_scheduled_backup()
+        if os.environ.get("HESABDAR_DISABLE_SCHEDULED_BACKUP") != "1":
+            self.backup_timer = QTimer(self)
+            self.backup_timer.timeout.connect(self.check_scheduled_backup)
+            self.backup_timer.start(60_000)
+            self.check_scheduled_backup()
 
 
     def page(self, title):
@@ -1576,6 +1586,9 @@ class Omdeyar(QMainWindow):
             smtp.send_message(message)
 
     def check_scheduled_backup(self):
+        # Tests and explicitly isolated environments must never perform external I/O.
+        if os.environ.get("HESABDAR_DISABLE_SCHEDULED_BACKUP") == "1":
+            return
         if self.settings.value("backup/email_enabled", "true") != "true":
             return
         last = self.settings.value("backup/email_last_attempt", "")
