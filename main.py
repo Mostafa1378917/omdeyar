@@ -32,6 +32,7 @@ APP_DIR.mkdir(parents=True, exist_ok=True)
 DEMO_MODE = "--demo" in sys.argv or os.environ.get("HESABDAR_DEMO_MODE") == "1"
 DEFAULT_DB_NAME = "omdeyar_demo.db" if DEMO_MODE else "omdeyar.db"
 DB_PATH = Path(os.environ.get("HESABDAR_DB_PATH", APP_DIR / DEFAULT_DB_NAME))
+MOBILE_API_PORT = 8766 if DEMO_MODE else 8765
 os.environ["HESABDAR_DB_PATH"] = str(DB_PATH)
 if DEMO_MODE:
     os.environ["HESABDAR_DEMO_MODE"] = "1"
@@ -383,11 +384,11 @@ class Omdeyar(QMainWindow):
             # Start the read-only API only after a valid private tailnet address is available.
             probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
-                already_running = probe.connect_ex(("127.0.0.1", 8765)) == 0
+                already_running = probe.connect_ex(("127.0.0.1", MOBILE_API_PORT)) == 0
             finally:
                 probe.close()
             if not already_running:
-                config = uvicorn.Config(mobile_api.app, host="0.0.0.0", port=8765, log_level="warning")
+                config = uvicorn.Config(mobile_api.app, host="0.0.0.0", port=MOBILE_API_PORT, log_level="warning")
                 self.mobile_api_server = uvicorn.Server(config)
                 self.mobile_api_thread = threading.Thread(target=self.mobile_api_server.run, daemon=True)
                 self.mobile_api_thread.start()
@@ -396,13 +397,13 @@ class Omdeyar(QMainWindow):
                         break
                     time.sleep(0.1)
                 if not self.mobile_api_server.started:
-                    raise RuntimeError("سرویس ارتباطی روی پورت 8765 راه‌اندازی نشد.")
+                    raise RuntimeError(f"سرویس ارتباطی روی پورت {MOBILE_API_PORT} راه‌اندازی نشد.")
 
             payload = {
                 "type": "hesabdar_pair",
                 "version": 2,
                 "network": "tailscale",
-                "url": f"http://{tailscale_ip}:8765",
+                "url": f"http://{tailscale_ip}:{MOBILE_API_PORT}",
                 "token": mobile_api.TOKEN,
             }
             import qrcode
@@ -425,7 +426,7 @@ class Omdeyar(QMainWindow):
             qr_label.setAlignment(Qt.AlignCenter)
             qr_label.setPixmap(pixmap.scaled(280, 280, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             box.addWidget(qr_label)
-            address = QLabel(f"آدرس خصوصی Tailscale رایانه: {tailscale_ip}:8765")
+            address = QLabel(f"آدرس خصوصی Tailscale رایانه: {tailscale_ip}:{MOBILE_API_PORT}")
             address.setAlignment(Qt.AlignCenter)
             box.addWidget(address)
             note = QLabel(
