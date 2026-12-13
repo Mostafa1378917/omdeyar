@@ -93,13 +93,13 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     final prefs = await SharedPreferences.getInstance();
     try {
       for (final path in endpoints) {
-        final uri = Uri.parse('\${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path');
+        final uri = Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path');
         final response = await http.get(
           uri,
           headers: {'Authorization': 'Bearer $token'},
         ).timeout(const Duration(seconds: 15));
         if (response.statusCode != 200) {
-          throw Exception('پاسخ سرور برای $path: \${response.statusCode}');
+          throw Exception('پاسخ سرور برای $path: ${response.statusCode}');
         }
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         cache[path] = data;
@@ -247,7 +247,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
       if (i > 0 && (s.length - i) % 3 == 0) out.write(',');
       out.write(s[i]);
     }
-    return '\${n < 0 ? '-' : ''}$out ریال';
+    return '${n < 0 ? '-' : ''}$out ریال';
   }
 
   List<dynamic> listAt(String path) =>
@@ -282,7 +282,7 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
             Padding(
               padding: const EdgeInsets.all(8),
               child: Text(
-                'آخرین دریافت: \${lastSync!.toLocal().toString().substring(0, 16)}',
+                'آخرین دریافت: ${lastSync!.toLocal().toString().substring(0, 16)}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -310,12 +310,12 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
     }
     final cards = [
       ('فروش امروز', rial(d['today_sales_total_rial']), Icons.point_of_sale),
-      ('تعداد فاکتور امروز', '\${d['today_sales_count'] ?? 0}', Icons.receipt),
-      ('تعداد کالا', '\${d['active_products'] ?? 0}', Icons.inventory),
-      ('مشتریان', '\${d['customers'] ?? 0}', Icons.people),
+      ('تعداد فاکتور امروز', '${d['today_sales_count'] ?? 0}', Icons.receipt),
+      ('تعداد کالا', '${d['active_products'] ?? 0}', Icons.inventory),
+      ('مشتریان', '${d['customers'] ?? 0}', Icons.people),
       ('مطالبات از مشتریان', rial(d['customer_receivables_rial']), Icons.account_balance_wallet),
       ('بدهی به تأمین‌کنندگان', rial(d['supplier_payables_rial']), Icons.payments),
-      ('کالاهای ناموجود', '\${d['out_of_stock_products'] ?? 0}', Icons.warning_amber),
+      ('کالاهای ناموجود', '${d['out_of_stock_products'] ?? 0}', Icons.warning_amber),
     ];
     return RefreshIndicator(
       onRefresh: refreshAll,
@@ -361,30 +361,30 @@ class _DashboardPageState extends State<DashboardPage> with WidgetsBindingObserv
 
   Widget _products() => _genericList('/api/v1/products', (m) => [
     m['name'] ?? '',
-    '\${m['stock'] ?? 0} \${m['unit'] ?? ''}',
-    'عمده: \${rial(m['wholesale_price'])}',
-    'خرده: \${rial(m['sell_price'])}',
+    '${m['stock'] ?? 0} ${m['unit'] ?? ''}',
+    'عمده: ${rial(m['wholesale_price'])}',
+    'خرده: ${rial(m['sell_price'])}',
   ]);
 
   Widget _customers() => _genericList('/api/v1/customers', (m) => [
     m['name'] ?? '',
     m['phone'] ?? '',
-    'مانده: \${rial(m['balance'])}',
+    'مانده: ${rial(m['balance'])}',
   ]);
 
   Widget _sales() => _genericList('/api/v1/sales', (m) => [
-    'فاکتور شماره \${m['id']}',
+    'فاکتور شماره ${m['id']}',
     m['customer_name'] ?? '',
-    'مبلغ: \${rial(m['total'])}',
-    'باقی‌مانده: \${rial(m['remaining'])}',
+    'مبلغ: ${rial(m['total'])}',
+    'باقی‌مانده: ${rial(m['remaining'])}',
     m['created_at'] ?? '',
   ]);
 
   Widget _purchases() => _genericList('/api/v1/purchases', (m) => [
-    'فاکتور خرید شماره \${m['id']}',
+    'فاکتور خرید شماره ${m['id']}',
     m['supplier_name'] ?? '',
-    'مبلغ: \${rial(m['total'])}',
-    'باقی‌مانده: \${rial(m['remaining'])}',
+    'مبلغ: ${rial(m['total'])}',
+    'باقی‌مانده: ${rial(m['remaining'])}',
     m['created_at'] ?? '',
   ]);
 
