@@ -27,6 +27,41 @@ _requested_db_path = Path(os.environ.get("HESABDAR_DB_PATH", DEFAULT_DB_PATH)).e
 DB_PATH = _requested_db_path if _requested_db_path.exists() or not DEFAULT_DB_PATH.exists() else DEFAULT_DB_PATH
 BACKUP_DIR = APP_DIR / "Backups"
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+
+# Recover the retired demo database only when the current database is missing or truly empty.
+# The old file is never deleted; a copy is made and the source remains intact.
+LEGACY_DEMO_DB = APP_DIR / "omdeyar_demo.db"
+if DB_PATH == DEFAULT_DB_PATH and LEGACY_DEMO_DB.exists():
+    restore_legacy = not DB_PATH.exists()
+    if DB_PATH.exists() and DB_PATH.stat().st_size:
+        try:
+            current = sqlite3.connect(str(DB_PATH))
+            legacy = sqlite3.connect(str(LEGACY_DEMO_DB))
+            try:
+                current_count = sum(current.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                                    for table in ("products", "customers", "suppliers", "sales", "purchases"))
+                legacy_count = sum(legacy.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                                   for table in ("products", "customers", "suppliers", "sales", "purchases"))
+                current_ok = current.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                legacy_ok = legacy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                restore_legacy = current_ok and legacy_ok and current_count == 0 and legacy_count > 0
+            finally:
+                current.close()
+                legacy.close()
+        except sqlite3.Error:
+            restore_legacy = False
+    if restore_legacy:
+        if DB_PATH.exists():
+            preserved = BACKUP_DIR / f"empty-before-legacy-restore-{datetime.now():%Y%m%d-%H%M%S}.db"
+            shutil.copy2(DB_PATH, preserved)
+        source = sqlite3.connect(str(LEGACY_DEMO_DB))
+        destination = sqlite3.connect(str(DB_PATH))
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+            source.close()
+
 os.environ["HESABDAR_DB_PATH"] = str(DB_PATH)
 SETTINGS = QSettings("Omdeyar", "OmdeyarDesktop")
 
