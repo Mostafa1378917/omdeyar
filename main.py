@@ -800,77 +800,56 @@ class Omdeyar(QMainWindow):
 
     def build_settings(self):
         page, layout = self.page("تنظیمات و پشتیبان‌گیری")
-        group = QGroupBox("تنظیمات دستگاه و بارکدخوان")
-        device_form = QFormLayout(group)
+        device_group = QGroupBox("تنظیمات دستگاه و بارکدخوان")
+        device_form = QFormLayout(device_group)
+        self.store_name = QLineEdit(self.settings.value("store/name", "نام فروشگاه"))
+        device_form.addRow("نام فروشگاه روی فاکتور:", self.store_name)
         self.barcode_enabled = QCheckBox("فعال‌سازی بارکدخوان در بخش فروش")
         self.barcode_enabled.setChecked(self.settings.value("barcode/enabled", "false") == "true")
         device_form.addRow(self.barcode_enabled)
-        barcode_note = QLabel("بارکدخوان USB معمولی (حالت صفحه‌کلید / HID) پشتیبانی می‌شود. برای اسکن، نشانگر را در کادر «اسکن بارکد» بخش فروش قرار دهید. بارکد هر کالا را هنگام ثبت کالا وارد کنید.")
-        barcode_note.setWordWrap(True)
-        device_form.addRow(barcode_note)
-        layout.addWidget(group)
+        note = QLabel("بارکدخوان USB معمولی (حالت صفحه‌کلید / HID) پشتیبانی می‌شود.")
+        note.setWordWrap(True)
+        device_form.addRow(note)
+        layout.addWidget(device_group)
 
-        demo_group = QGroupBox("محیط آزمایشی عمده‌یار")
-        demo_layout = QVBoxLayout(demo_group)
-        if DEMO_MODE:
-            demo_note = QLabel("این پنجره به پایگاه داده جداگانه آزمایشی متصل است. هیچ‌کدام از تغییرات اینجا روی اطلاعات واقعی فروشگاه اثر نمی‌گذارد.")
-            demo_button = QPushButton("در حال استفاده از محیط آزمایشی")
-            demo_button.setEnabled(False)
-        else:
-            demo_note = QLabel("با اجرای محیط آزمایشی، یک نسخه جداگانه از برنامه با ۲۰۰ کالای ساختگی، ۱۰۰ پخش‌کننده، ۵۰ مشتری، ۱۰۰ فاکتور خرید و ۱۰۰ فاکتور فروش باز می‌شود. داده‌های واقعی شما دست‌نخورده می‌ماند.")
-            demo_button = QPushButton("اجرای محیط آزمایشی و مشاهده فاکتورها")
-            demo_button.clicked.connect(self.launch_demo_mode)
-        demo_note.setWordWrap(True)
-        demo_layout.addWidget(demo_note)
-        demo_layout.addWidget(demo_button)
-        layout.addWidget(demo_group)
-
-        mobile_group = QGroupBox("اتصال نسخه اندروید")
-        mobile_layout = QVBoxLayout(mobile_group)
-        mobile_note = QLabel("برای دریافت اطلاعات از طریق اینترنت، Tailscale را روی رایانه و گوشی نصب کنید و در هر دو با یک حساب وارد شوید. پس از Connected شدن هر دو دستگاه، QR را اسکن کنید. رایانه باید روشن، به اینترنت متصل و برنامه Hesab.Dar باز باشد. اطلاعات فقط از رایانه به گوشی ارسال می‌شود.")
-        mobile_note.setWordWrap(True)
-        mobile_layout.addWidget(mobile_note)
-        pair_button = QPushButton("نمایش QR Code اتصال گوشی")
-        pair_button.clicked.connect(self.show_mobile_pairing)
-        mobile_layout.addWidget(pair_button)
-        layout.addWidget(mobile_group)
-
-        group = QGroupBox("ارسال خودکار نسخه پشتیبان به ایمیل")
-        form = QFormLayout(group)
-        self.store_name = QLineEdit(self.settings.value("store/name", "نام فروشگاه"))
-        form.addRow("نام فروشگاه روی فاکتور:", self.store_name)
-        self.backup_enabled = QCheckBox("فعال‌سازی پشتیبان‌گیری ایمیلی")
-        self.backup_host = QLineEdit(self.settings.value("mail/host", "smtp.gmail.com"))
-        self.backup_port = QSpinBox(); self.backup_port.setRange(1, 65535); self.backup_port.setValue(int(self.settings.value("mail/port", 465)))
-        self.backup_sender = QLineEdit(self.settings.value("mail/sender", ""))
-        self.backup_password = QLineEdit(self.settings.value("mail/password", "")); self.backup_password.setEchoMode(QLineEdit.Password)
-        self.backup_receiver = QLineEdit(self.settings.value("mail/receiver", ""))
+        backup_group = QGroupBox("پشتیبان‌گیری محلی")
+        backup_layout = QVBoxLayout(backup_group)
+        self.backup_enabled = QCheckBox("تهیه خودکار نسخه پشتیبان هنگام باز بودن برنامه")
+        self.backup_enabled.setChecked(self.settings.value("backup/local_enabled", "true") == "true")
+        backup_layout.addWidget(self.backup_enabled)
         self.backup_interval = QComboBox()
-        self.backup_interval.addItem("هر روز", 1); self.backup_interval.addItem("هر ۳ روز", 3); self.backup_interval.addItem("هر هفته", 7); self.backup_interval.addItem("هر ماه", 30)
-        current_interval = int(self.settings.value("mail/interval_days", 7))
-        self.backup_interval.setCurrentIndex(max(0, self.backup_interval.findData(current_interval)))
-        self.backup_enabled.setChecked(self.settings.value("mail/enabled", "false") == "true")
-        form.addRow(self.backup_enabled)
-        form.addRow("سرور SMTP:", self.backup_host)
-        form.addRow("پورت امن:", self.backup_port)
-        form.addRow("ایمیل فرستنده:", self.backup_sender)
-        form.addRow("رمز برنامه ایمیل:", self.backup_password)
-        form.addRow("ایمیل دریافت‌کننده:", self.backup_receiver)
-        form.addRow("فاصله ارسال:", self.backup_interval)
-        layout.addWidget(group)
-        note = QLabel("برای Gmail باید «App Password» بسازی؛ رمز اصلی ایمیل را وارد نکن. برنامه به اینترنت نیاز دارد و نسخه پشتیبان شامل اطلاعات مشتریان و فروش است. تنظیمات ایمیل روی همین رایانه ذخیره می‌شود. پشتیبان‌گیری زمان‌بندی‌شده فقط وقتی برنامه باز است اجرا می‌شود؛ رمز در تنظیمات محلی ویندوز ذخیره می‌شود و رمزگذاری اختصاصی ندارد.")
-        note.setWordWrap(True); note.setStyleSheet("color:#65786b; padding:10px;")
-        layout.addWidget(note)
+        self.backup_interval.addItem("هر روز", 1)
+        self.backup_interval.addItem("هر ۳ روز", 3)
+        self.backup_interval.addItem("هر هفته", 7)
+        interval = int(self.settings.value("backup/interval_days", 1))
+        self.backup_interval.setCurrentIndex(max(0, self.backup_interval.findData(interval)))
+        backup_form = QFormLayout()
+        backup_form.addRow("فاصله پشتیبان‌گیری:", self.backup_interval)
+        backup_layout.addLayout(backup_form)
         buttons = QHBoxLayout()
         save = QPushButton("ذخیره تنظیمات")
-        test = QPushButton("ارسال نسخه پشتیبان آزمایشی")
-        local = QPushButton("ذخیره نسخه پشتیبان روی رایانه")
         save.clicked.connect(self.save_backup_settings)
-        test.clicked.connect(lambda: self.send_backup(testing=True))
-        local.clicked.connect(self.save_local_backup)
-        buttons.addWidget(save); buttons.addWidget(test); buttons.addWidget(local); buttons.addStretch()
-        layout.addLayout(buttons)
+        manual = QPushButton("تهیه نسخه پشتیبان همین حالا")
+        manual.clicked.connect(self.save_local_backup)
+        buttons.addWidget(save)
+        buttons.addWidget(manual)
+        backup_layout.addLayout(buttons)
+        backup_note = QLabel(f"نسخه‌های خودکار در پوشه Backups نگهداری می‌شوند. پیش از هر اجرای برنامه و تغییر ساختار پایگاه داده نیز نسخه محافظتی ساخته می‌شود. مسیر اطلاعات اصلی: {DB_PATH}")
+        backup_note.setWordWrap(True)
+        backup_layout.addWidget(backup_note)
+        layout.addWidget(backup_group)
+
+        cloud_group = QGroupBox("پشتیبان‌گیری ابری و اتصال موبایل")
+        cloud_layout = QVBoxLayout(cloud_group)
+        cloud_note = QLabel("اتصال ابری اختصاصی و پشتیبان‌گیری آنلاین پس از راه‌اندازی حساب سرویس و سرور امن فعال می‌شود. تا آن زمان نسخه‌های محلی نگهداری می‌شوند. رمز ایمیل یا کلید سرور داخل فایل اجرایی برنامه قرار نخواهد گرفت.")
+        cloud_note.setWordWrap(True)
+        cloud_layout.addWidget(cloud_note)
+        status = QLabel("وضعیت سرویس ابری: هنوز پیکربندی نشده")
+        status.setStyleSheet("font-weight: bold; color: #8a641c; padding: 5px;")
+        cloud_layout.addWidget(status)
+        layout.addWidget(cloud_group)
         layout.addStretch()
+
 
     def prepare_table(self, table):
         table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -1631,74 +1610,59 @@ class Omdeyar(QMainWindow):
     def save_backup_settings(self):
         self.settings.setValue("store/name", self.store_name.text().strip() or "فروشگاه")
         self.settings.setValue("barcode/enabled", "true" if self.barcode_enabled.isChecked() else "false")
-        self.settings.setValue("mail/enabled", "true" if self.backup_enabled.isChecked() else "false")
-        self.settings.setValue("mail/host", self.backup_host.text().strip())
-        self.settings.setValue("mail/port", self.backup_port.value())
-        self.settings.setValue("mail/sender", self.backup_sender.text().strip())
-        self.settings.setValue("mail/password", self.backup_password.text())
-        self.settings.setValue("mail/receiver", self.backup_receiver.text().strip())
-        self.settings.setValue("mail/interval_days", self.backup_interval.currentData())
+        self.settings.setValue("backup/local_enabled", "true" if self.backup_enabled.isChecked() else "false")
+        self.settings.setValue("backup/interval_days", self.backup_interval.currentData())
         self.settings.sync()
-        QMessageBox.information(self,"تنظیمات","تنظیمات پشتیبان‌گیری ذخیره شد.")
+        QMessageBox.information(self, "تنظیمات", "تنظیمات ذخیره شد.")
 
     def create_backup(self):
-        target = APP_DIR / f"hesab-dar-backup-{datetime.now():%Y%m%d-%H%M%S}.db"
-        dest = sqlite3.connect(target)
-        self.db.conn.backup(dest)
-        dest.close()
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        target = BACKUP_DIR / f"hesab-dar-{datetime.now():%Y%m%d-%H%M%S}.db"
+        dest = sqlite3.connect(str(target))
+        try:
+            self.db.conn.backup(dest)
+            result = dest.execute("PRAGMA integrity_check").fetchone()
+            if not result or result[0] != "ok":
+                raise RuntimeError("بررسی سلامت نسخه پشتیبان ناموفق بود.")
+        finally:
+            dest.close()
         return target
 
     def save_local_backup(self):
-        path, _ = QFileDialog.getSaveFileName(self,"ذخیره نسخه پشتیبان",str(APP_DIR / "hesab-dar-backup.db"),"Database (*.db)")
-        if not path: return
-        dest = sqlite3.connect(path)
-        self.db.conn.backup(dest); dest.close()
-        QMessageBox.information(self,"پشتیبان","نسخه پشتیبان با موفقیت ذخیره شد.")
-
-    def send_backup(self, testing=False):
-        self.save_backup_settings_silent()
-        required = [self.backup_host.text().strip(),self.backup_sender.text().strip(),self.backup_password.text(),self.backup_receiver.text().strip()]
-        if not all(required):
-            QMessageBox.warning(self,"تنظیم ایمیل","سرور، ایمیل فرستنده، رمز برنامه و ایمیل دریافت‌کننده را کامل کنید."); return
-        backup = self.create_backup()
         try:
-            msg = EmailMessage()
-            msg["Subject"] = "نسخه پشتیبان Hesab.Dar" + (" - آزمایشی" if testing else "")
-            msg["From"] = self.backup_sender.text().strip()
-            msg["To"] = self.backup_receiver.text().strip()
-            msg.set_content("نسخه پشتیبان پایگاه داده Hesab.Dar پیوست شده است. این فایل حاوی اطلاعات فروش و مشتریان است؛ آن را محرمانه نگه دارید.")
-            msg.add_attachment(backup.read_bytes(), maintype="application", subtype="octet-stream", filename=backup.name)
-            with smtplib.SMTP_SSL(self.backup_host.text().strip(),self.backup_port.value(),timeout=25) as server:
-                server.login(self.backup_sender.text().strip(),self.backup_password.text())
-                server.send_message(msg)
-            self.settings.setValue("mail/last_backup",datetime.now().isoformat(timespec="seconds"))
-            QMessageBox.information(self,"پشتیبان ایمیلی","نسخه پشتیبان با موفقیت ایمیل شد.")
-        except Exception as e:
-            QMessageBox.critical(self,"خطا در ارسال",f"ارسال ایمیل انجام نشد:\n{e}")
-        finally:
-            try: backup.unlink()
-            except OSError: pass
-
-    def save_backup_settings_silent(self):
-        self.settings.setValue("store/name",self.store_name.text().strip() or "فروشگاه")
-        self.settings.setValue("barcode/enabled","true" if self.barcode_enabled.isChecked() else "false")
-        self.settings.setValue("mail/host",self.backup_host.text().strip())
-        self.settings.setValue("mail/port",self.backup_port.value())
-        self.settings.setValue("mail/sender",self.backup_sender.text().strip())
-        self.settings.setValue("mail/password",self.backup_password.text())
-        self.settings.setValue("mail/receiver",self.backup_receiver.text().strip())
-        self.settings.setValue("mail/interval_days",self.backup_interval.currentData())
-        self.settings.setValue("mail/enabled","true" if self.backup_enabled.isChecked() else "false")
-        self.settings.sync()
+            backup = self.create_backup()
+            path, _ = QFileDialog.getSaveFileName(self, "ذخیره نسخه پشتیبان", str(backup), "Database (*.db)")
+            if path:
+                shutil.copy2(backup, path)
+                QMessageBox.information(self, "پشتیبان", f"نسخه پشتیبان با موفقیت ذخیره شد:\n{path}")
+            else:
+                QMessageBox.information(self, "پشتیبان", f"نسخه پشتیبان در این مسیر ساخته شد:\n{backup}")
+        except Exception as exc:
+            QMessageBox.critical(self, "خطا در پشتیبان‌گیری", str(exc))
 
     def check_scheduled_backup(self):
-        if self.settings.value("mail/enabled","false") != "true": return
-        last = self.settings.value("mail/last_backup","")
-        try: last_dt = datetime.fromisoformat(last) if last else datetime.min
-        except ValueError: last_dt = datetime.min
-        interval = int(self.settings.value("mail/interval_days",7))
-        if datetime.now() - last_dt >= timedelta(days=interval):
-            self.send_backup(testing=False)
+        if self.settings.value("backup/local_enabled", "true") != "true":
+            return
+        last = self.settings.value("backup/local_last", "")
+        try:
+            last_dt = datetime.fromisoformat(last) if last else datetime.min
+        except ValueError:
+            last_dt = datetime.min
+        interval = int(self.settings.value("backup/interval_days", 1))
+        if datetime.now() - last_dt < timedelta(days=interval):
+            return
+        try:
+            self.create_backup()
+            self.settings.setValue("backup/local_last", datetime.now().isoformat(timespec="seconds"))
+            self.settings.sync()
+            backups = sorted(BACKUP_DIR.glob("hesab-dar-*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for old in backups[30:]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        except Exception as exc:
+            QMessageBox.warning(self, "پشتیبان‌گیری خودکار", f"تهیه نسخه پشتیبان ناموفق بود:\n{exc}")
 
 
 if __name__ == "__main__":
