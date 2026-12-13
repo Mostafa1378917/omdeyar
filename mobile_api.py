@@ -19,8 +19,8 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
-DB_PATH = APP_DIR / "omdeyar.db"
-TOKEN_PATH = APP_DIR / "mobile_api_token.txt"
+DB_PATH = Path(os.environ.get("HESABDAR_DB_PATH", APP_DIR / "omdeyar.db"))
+TOKEN_PATH = APP_DIR / ("mobile_api_demo_token.txt" if os.environ.get("HESABDAR_DEMO_MODE") == "1" else "mobile_api_token.txt")
 APP_DIR.mkdir(parents=True, exist_ok=True)
 
 def get_token() -> str:
