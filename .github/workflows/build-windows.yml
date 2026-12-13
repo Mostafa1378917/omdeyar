@@ -6,7 +6,6 @@ on:
     branches: [main]
     paths:
       - "main.py"
-      - "demo_data.py"
       - "mobile_api.py"
       - "calculations.py"
       - "tests/**"
@@ -34,7 +33,7 @@ jobs:
         run: |
           python -c "from PIL import Image, ImageDraw; im=Image.new('RGBA',(256,256),'#21864b'); d=ImageDraw.Draw(im); d.rounded_rectangle((22,22,234,234),radius=40,fill='white'); d.rounded_rectangle((42,42,214,214),radius=28,fill='#e8f5eb'); d.text((62,78),'123',fill='#21864b',stroke_width=1); d.text((52,145),'+ - x',fill='#21864b',stroke_width=1); im.save('omdeyar.ico',sizes=[(256,256),(128,128),(64,64),(32,32),(16,16)])"
       - name: Build executable
-        run: pyinstaller --noconfirm --clean --windowed --name Omdeyar --icon omdeyar.ico --add-data "omdeyar.ico;." --hidden-import mobile_api --hidden-import demo_data --collect-all uvicorn --collect-all fastapi --collect-all qrcode main.py
+        run: pyinstaller --noconfirm --clean --windowed --name Omdeyar --icon omdeyar.ico --add-data "omdeyar.ico;." --hidden-import mobile_api --collect-all uvicorn --collect-all fastapi --collect-all qrcode main.py
       - name: Verify executable
         run: |
           if (!(Test-Path "dist/Omdeyar/Omdeyar.exe")) { throw "Executable not found" }
