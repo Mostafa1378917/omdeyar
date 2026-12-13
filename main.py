@@ -1176,6 +1176,9 @@ class Omdeyar(QMainWindow):
         })
         self.refresh_purchase_cart()
         self.purchase_quantity.setValue(1)
+        self.purchase_product.setCurrentIndex(-1)
+        self.purchase_product.lineEdit().clear()
+        self.load_purchase_units(None)
 
     def refresh_purchase_cart(self):
         self.purchase_cart_table.setRowCount(len(self.purchase_cart))
@@ -1340,6 +1343,10 @@ class Omdeyar(QMainWindow):
         })
         self.refresh_sale_cart()
         self.sale_quantity.setValue(1)
+        self.sale_product.setCurrentIndex(-1)
+        self.sale_product.lineEdit().clear()
+        self.load_product_units(self.sale_unit_combo, None)
+        self.sale_unit_price.setValue(0)
 
     def refresh_sale_cart(self):
         self.sale_cart_table.setRowCount(len(self.sale_cart))
@@ -1556,18 +1563,13 @@ class Omdeyar(QMainWindow):
             self.purchase_product.clear()
             for pid, name, price, stock in self.db.rows("SELECT id,name,buy_price,stock FROM products WHERE is_active=1 ORDER BY name"):
                 self.purchase_product.addItem(f"{name} | خرید: {money(price)} ریال | موجودی: {quantity_text(stock)}", pid)
-            index = self.purchase_product.findData(current_product)
-            if index >= 0:
-                self.purchase_product.setCurrentIndex(index)
+            index = self.purchase_product.findData(current_product) if current_product is not None else -1
+            self.purchase_product.setCurrentIndex(index)
+            if index < 0:
+                self.purchase_product.lineEdit().clear()
             self.purchase_product.blockSignals(False)
-            if self.purchase_product.count():
-                selected = self.purchase_product.currentData()
-                self.load_purchase_units(selected)
-                factor_value = self.purchase_unit_combo.currentData()
-                if factor_value is None:
-                    self.purchase_unit_cost.setValue(0)
-                else:
-                    self.purchase_unit_cost.setValue(unit_price_for_conversion(self.db.rows("SELECT buy_price FROM products WHERE id=?", (selected,))[0][0], factor_value))
+            self.load_purchase_units(self.purchase_product.currentData())
+            self.on_purchase_unit_changed()
             current_supplier = self.purchase_supplier.currentData()
             self.purchase_supplier.blockSignals(True)
             self.purchase_supplier.clear()
@@ -1580,15 +1582,17 @@ class Omdeyar(QMainWindow):
             self.refresh_purchase_cart()
         if hasattr(self, "sale_product"):
             current = self.sale_product.currentData()
-            self.sale_product.blockSignals(True); self.sale_product.clear()
+            self.sale_product.blockSignals(True)
+            self.sale_product.clear()
             for pid,name,price,stock in self.db.rows("SELECT id,name,sell_price,stock FROM products WHERE is_active=1 ORDER BY name"):
                 self.sale_product.addItem(f"{name} | {money(price)} ریال | موجودی: {quantity_text(stock)}",pid)
-            idx = self.sale_product.findData(current)
-            if idx >= 0: self.sale_product.setCurrentIndex(idx)
+            idx = self.sale_product.findData(current) if current is not None else -1
+            self.sale_product.setCurrentIndex(idx)
+            if idx < 0:
+                self.sale_product.lineEdit().clear()
             self.sale_product.blockSignals(False)
-            if self.sale_product.count():
-                self.load_product_units(self.sale_unit_combo, self.sale_product.currentData())
-                self.set_sale_default_price()
+            self.load_product_units(self.sale_unit_combo, self.sale_product.currentData())
+            self.set_sale_default_price()
             selected_customer = self.sale_customer.currentData()
             self.sale_customer.blockSignals(True)
             self.sale_customer.clear(); self.sale_customer.addItem("فروش نقدی",None)
