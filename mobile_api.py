@@ -1,19 +1,21 @@
 """Read-only mobile dashboard API for Hesab.Dar.
 
 The desktop remains the sole writer. This service exposes a narrow, read-only
-view of the local SQLite database to authenticated devices on the same LAN.
-Do not expose this port directly to the public internet.
+view of the local SQLite database to authenticated devices on the private Tailscale network.
+Requests are restricted to loopback and Tailscale CGNAT addresses; never expose this port directly to the public internet.
 """
 from __future__ import annotations
 
 import os
+import ipaddress
 import secrets
 import sqlite3
 from datetime import datetime, date
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 APP_DIR = Path.home() / "Documents" / "Omdeyar"
@@ -38,7 +40,19 @@ def get_token() -> str:
     return token
 
 TOKEN = get_token()
-app = FastAPI(title="Hesab.Dar Mobile Read API", version="0.1.0")
+app = FastAPI(title="Hesab.Dar Mobile Read API", version="0.2.0")
+
+@app.middleware("http")
+async def restrict_network_access(request: Request, call_next):
+    """Allow only local health checks and authenticated traffic arriving over Tailscale."""
+    host = request.client.host if request.client else ""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return JSONResponse(status_code=403, content={"detail": "دسترسی فقط از شبکه خصوصی Tailscale مجاز است"})
+    if not (address.is_loopback or address in ipaddress.ip_network("100.64.0.0/10")):
+        return JSONResponse(status_code=403, content={"detail": "دسترسی فقط از شبکه خصوصی Tailscale مجاز است"})
+    return await call_next(request)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[],
